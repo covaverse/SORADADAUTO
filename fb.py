@@ -63,17 +63,51 @@ LANG_URL = "https://www.facebook.com/settings/?tab=language"
 
 
 def _ensure_english(p):
-    """Every button AutoClip presses is found by its English text, so a Thai (or other) Facebook UI breaks
+    """Every button AutoClip presses is found by its English or Thai text, so any other Facebook UI breaks
     switching profiles and posting halfway. Stop early with a clear fix instead."""
     try:
         lang = (p.evaluate("() => document.documentElement.lang") or "").lower()
     except Exception:
         return
-    if lang and not lang.startswith("en"):
+    if lang and not lang.startswith(("en", "th")):
         raise RuntimeError(
-            f"Facebook ของบัญชีนี้แสดงเป็นภาษา '{lang}' แต่ SORADADAUTO กดปุ่ม Facebook ได้เฉพาะเมนูภาษาอังกฤษ — "
+            f"Facebook ของบัญชีนี้แสดงเป็นภาษา '{lang}' แต่ SORADADAUTO กดปุ่ม Facebook ได้เฉพาะเมนูภาษาอังกฤษหรือไทย — "
             "เปลี่ยนภาษา Facebook เป็น English (US) ก่อน: หน้าแรก SORADADAUTO → เมนูล็อกอิน → 'ตั้งภาษา Facebook เป็น English' "
             "(หรือ Facebook → การตั้งค่า → ภาษาและภูมิภาค → ภาษาของ Facebook) แล้วสั่งโพสต์ใหม่")
+
+
+def _any(*names):
+    """Exact-match regex for a UI label in any of Facebook's languages (English, Thai)."""
+    return re.compile(r"^\s*(" + "|".join(re.escape(n) for n in names) + r")\s*$")
+
+
+# The same label in English and Thai (Thai seen on a Thai-language page profile, 2026-12-01).
+NEXT = _any("Next", "ถัดไป")
+CAPTION = _any("Describe your reel...", "อธิบายคลิป Reels ของคุณ...")
+ADD_PRODUCT = _any("Add product", "เพิ่มสินค้า")
+ADD_AFFILIATE = _any("Add affiliate product", "เพิ่มสินค้าแอฟฟิลิเอต")
+SHOP_NOW = _any("Shop now", "เลือกซื้อเลย")
+LINK_NAME = _any("Link name (optional)", "ชื่อลิงก์ (ระบุหรือไม่ก็ได้)")
+SAVE = _any("Save", "บันทึก")
+PRODUCT_ADDED = re.compile(r"Affiliate product added\.|เพิ่มสินค้าแอฟฟิลิเอตแล้ว")
+SAFE = re.compile(r"safe to publish|ปลอดภัยที่จะเผยแพร่")
+SCHED_OPTIONS = _any("Scheduling options", "ตัวเลือกการกำหนดเวลา")
+CREATE_REEL = re.compile(r"Create reel|สร้างคลิป Reels")
+AI_LABEL = ("Add AI label", "เพิ่มป้าย AI")
+PROFILE_BTN = _any("Account, your profile", "บัญชี โปรไฟล์ของคุณ")
+ALL_PROFILES = _any("See all profiles", "ดูโปรไฟล์ทั้งหมด")
+COMMISSION = ("Commission eligible", "มีสิทธิ์รับค่าคอมมิชชั่น")
+
+
+def _goto(p, url, tries=3):
+    """goto that survives Facebook redirecting mid-load ("interrupted by another navigation")."""
+    for i in range(tries):
+        try:
+            return p.goto(url, wait_until="domcontentloaded")
+        except Exception:
+            if i == tries - 1:
+                raise
+            time.sleep(3)
 
 
 def _vis(p, css):
@@ -117,21 +151,21 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
     _wait_for(p, lambda: p.locator("input[type=file]").count() > 0, 40, "ช่องอัปโหลดวิดีโอ")
     log("อัปโหลดคลิป")
     p.locator("input[type=file]").first.set_input_files(video)
-    nxt = p.get_by_role("button", name="Next", exact=True)
+    nxt = p.get_by_role("button", name=NEXT)
     _wait_for(p, lambda: nxt.first.is_visible() and nxt.first.get_attribute("aria-disabled") != "true", 180,
               "อัปโหลดคลิป")
     time.sleep(2)
     # Two composer layouts exist: profile-style (Next → Next → settings with caption) and the page-style one
     # (caption box already on the edit screen, one Next, separate Schedule button).
-    box = p.get_by_role("textbox", name="Describe your reel...")
+    box = p.get_by_role("textbox", name=CAPTION)
     page_style = box.first.is_visible()
     if page_style:
         _type_caption(p, box, caption, log)
         if cover and os.path.exists(cover):
-            _set_cover(p, cover, log, ("Choose cover",))
+            _set_cover(p, cover, log, ("Choose cover", "เลือกภาพปก"))
             cover = None  # done here, before Next
         nxt.first.click()
-        _wait_for(p, lambda: p.get_by_text("Add product", exact=True).first.is_visible(), 40, "หน้าตั้งค่า Reel")
+        _wait_for(p, lambda: p.get_by_text(ADD_PRODUCT).first.is_visible(), 40, "หน้าตั้งค่า Reel")
     else:
         nxt.first.click()
         time.sleep(3)
@@ -145,7 +179,7 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
 
     if product_link:  # drama episodes go up without a cart
         log("ปักตะกร้า Shopee")
-        addp = p.get_by_text("Add product", exact=True)
+        addp = p.get_by_text(ADD_PRODUCT)
         try:  # on some pages the option shows up a little after the caption screen settles
             _wait_for(p, lambda: addp.first.is_visible(), 30, "ปุ่ม Add product")
         except RuntimeError:
@@ -160,7 +194,7 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
         url = p.get_by_role("textbox", name="URL")
         signup = p.get_by_text("Sign up to turn your style into earnings")
         # Since 2026-11-26 Facebook first asks "Add product" (own shop) or "Add affiliate product"
-        aff = p.get_by_text("Add affiliate product", exact=True)
+        aff = p.get_by_text(ADD_AFFILIATE)
         try:
             _wait_for(p, lambda: aff.first.is_visible() or url.first.is_visible() or signup.first.is_visible(), 15,
                       "เมนูเพิ่มสินค้า")
@@ -185,15 +219,15 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
                                "Monetisation → Affiliate partnerships → ผูก Shopee ก่อน (ต้องกดยอมรับเงื่อนไขเอง)")
         url.first.click()
         p.keyboard.insert_text(product_link)
-        _wait_for(p, lambda: p.get_by_text("Shop now", exact=True).first.is_visible(), 30,
+        _wait_for(p, lambda: p.get_by_text(SHOP_NOW).first.is_visible(), 30,
                   "Facebook ตรวจลิงก์สินค้า (ลิงก์ต้องเป็น s.shopee.co.th ของคุณ)")
         if link_name:
-            p.get_by_role("textbox", name="Link name (optional)").first.click()
+            p.get_by_role("textbox", name=LINK_NAME).first.click()
             p.keyboard.insert_text(link_name[:60])
         time.sleep(1)
         # the "Add affiliate product" modal isn't always marked role=dialog: take the visible Save button anywhere
-        save = p.locator('[aria-label="Save"] >> visible=true').or_(
-            p.get_by_role("button", name="Save", exact=True)).or_(p.get_by_text("Save", exact=True))
+        save = p.locator('[aria-label="Save"] >> visible=true').or_(p.locator('[aria-label="บันทึก"] >> visible=true')).or_(
+            p.get_by_role("button", name=SAVE)).or_(p.get_by_text(SAVE))
         try:
             _wait_for(p, lambda: any(save.nth(i).is_visible() for i in range(save.count())), 15, "ปุ่มบันทึกสินค้า")
         except RuntimeError:
@@ -204,7 +238,7 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
                 ".map(e => (e.getAttribute('aria-label')||e.innerText||e.placeholder||'').trim().replace(/\\s+/g,' ').slice(0,60)).join('\\n')"))
             raise
         next(save.nth(i) for i in range(save.count() - 1, -1, -1) if save.nth(i).is_visible()).click()
-        _wait_for(p, lambda: p.get_by_text("Affiliate product added.").first.is_visible(), 20, "บันทึกสินค้า")
+        _wait_for(p, lambda: p.get_by_text(PRODUCT_ADDED).first.is_visible(), 20, "บันทึกสินค้า")
 
     if ai_label and not _ai_label(p, False):
         log("ติดป้าย AI")
@@ -213,10 +247,10 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
         if not _ai_label(p, False):
             raise RuntimeError("เปิดป้าย AI ไม่ได้")
 
-    _wait_for(p, lambda: p.get_by_text("safe to publish").first.is_visible(), 420, "Facebook ตรวจคลิป")
+    _wait_for(p, lambda: p.get_by_text(SAFE).first.is_visible(), 420, "Facebook ตรวจคลิป")
     if when:
         log(f"ตั้งเวลา {when:%d/%m %H:%M}")
-        opt = p.get_by_text("Scheduling options", exact=True)
+        opt = p.get_by_text(SCHED_OPTIONS)
         direct = not (opt.count() and opt.first.is_visible())  # page-style: "Schedule for later" books it at once
         if direct:
             _vis(p, '[role=button]:has-text("Schedule")').click()
@@ -250,14 +284,18 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
             _wait_for(p, lambda: final.count() > 0, 20, "ปุ่ม Schedule")
             log("กด Schedule")
             final.click()
-            _wait_for(p, lambda: not p.get_by_text("Create reel").first.is_visible(), 120, "Facebook ตั้งเวลา")
+            _wait_for(p, lambda: not p.get_by_text(CREATE_REEL).first.is_visible(), 120, "Facebook ตั้งเวลา")
             time.sleep(4)
             return {"done": "Schedule", "url": p.url}
-        _vis(p, '[role=button]:has-text("Schedule for later")').click()
+        _vis(p, '[role=button]:has-text("Schedule for later")').or_(
+            p.locator('[role=dialog] [role=button]:has-text("เสร็จ") >> visible=true')).first.click()
         time.sleep(2)
 
-    final = p.locator("[role=button] >> visible=true").filter(has_text=re.compile(r"^\s*(Post|Schedule|Schedule Post)\s*$")).last
+    final = p.locator("[role=button] >> visible=true").filter(
+        has_text=re.compile(r"^\s*(Post|Schedule|Schedule Post|โพสต์|ก(?:ำ|ํา)หนดเวลา)\s*$")).last
     label = final.inner_text().strip()
+    if label.endswith("หนดเวลา"):  # Thai "Schedule": posts.run keys on the English names
+        label = "Schedule"
     if when and not label.startswith("Schedule"):
         raise RuntimeError("ปุ่มยังเป็น Post ทั้งที่ตั้งเวลาแล้ว — ไม่กดเพื่อกันโพสต์ทันที")
     if shot:
@@ -271,7 +309,7 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
     final.click()
     _wait_for(p, lambda: not final.is_visible(), 180, "Facebook โพสต์")
     time.sleep(3)
-    return {"done": label, "url": p.url}
+    return {"done": {"โพสต์": "Post"}.get(label, label), "url": p.url}  # posts.run keys the cart check on "Post"
 
 
 def _type_caption(p, box, caption, log):
@@ -285,16 +323,20 @@ def _type_caption(p, box, caption, log):
     time.sleep(1)
 
 
-def _ai_label(p, click):
-    """State of the "Add AI label" switch (found by its row text; one layout has no aria-label); click=True toggles it."""
-    return p.evaluate("""(click) => {
+def _switch(p, labels, click):
+    """State of a settings switch found by its row text (one layout has no aria-label); click=True toggles it."""
+    return p.evaluate("""([labels, click]) => {
         const t = [...document.querySelectorAll('span,div')].find(e => e.offsetParent && e.childElementCount === 0
-            && e.innerText.trim() === 'Add AI label');
+            && labels.includes(e.innerText.trim()));
         let n = t; while (n && !n.querySelector('input[role=switch],input[type=checkbox]')) n = n.parentElement;
         const sw = n && n.querySelector('input[role=switch],input[type=checkbox]');
         if (!sw) return false;
         if (click) sw.click();
-        return sw.checked; }""", click)
+        return sw.checked; }""", [list(labels), click])
+
+
+def _ai_label(p, click):
+    return _switch(p, AI_LABEL, click)
 
 
 def _fill_when(p, when):
@@ -333,7 +375,7 @@ def check_cart(caption, tries=3, log=print):
             time.sleep(6)
             t = p.evaluate("() => document.body.innerText")
             if first in t:
-                ok = "Commission eligible" in t
+                ok = any(c in t for c in COMMISSION)
                 if ok or n == tries - 1:
                     return {"url": url, "cart": ok}
                 break
@@ -352,13 +394,15 @@ def comment_link(url, text, page=None, log=print):
     box = None
     for n in range(20):
         time.sleep(1.5)
-        cand = p.locator("[role=textbox][aria-label^='Comment as'] >> visible=true")
+        cand = p.locator("[role=textbox][aria-label^='Comment as'] >> visible=true").or_(
+            p.locator("[role=textbox][aria-label^='แสดงความคิดเห็นในชื่อ'] >> visible=true"))
         if cand.count():
             box = cand.first
             break
         if n in (5, 12):  # the side panel can start collapsed: open it with the reel's comment button
             try:
-                p.locator("[role=button][aria-label='Comment'] >> visible=true").first.click(timeout=3000)
+                p.locator("[role=button][aria-label='Comment'] >> visible=true").or_(
+                    p.locator("[role=button][aria-label='แสดงความคิดเห็น'] >> visible=true")).first.click(timeout=3000)
             except Exception:
                 pass
     if box is None:
@@ -386,10 +430,12 @@ def comment_link(url, text, page=None, log=print):
 def current_profile(p):
     """Name we're acting as, from the home feed composer "What's on your mind, NAME?"."""
     if p.url.rstrip("/") != "https://www.facebook.com":
-        p.goto("https://www.facebook.com/", wait_until="domcontentloaded")
+        _goto(p, "https://www.facebook.com/")
     for _ in range(15):
-        t = p.evaluate("() => document.body.innerText")
-        m = re.search(r"(?:What's on your mind, |คุณกำลังคิดอะไรอยู่\s*)(.+?)\s*\?", t)
+        t = p.evaluate("""() => document.body.innerText + '\\n' + [...document.querySelectorAll('[role=button]')]
+            .map(e => e.getAttribute('aria-label') || e.innerText || '').join('\\n')""")
+        m = re.search(r"What's on your mind, (.+?)\?", t) or re.search(r"คุณคิดอะไรอยู่,? *([^\n?]+)", t) \
+            or re.search(r"(?:What's on your mind, |คุณกำลังคิดอะไรอยู่\s*)(.+?)\s*\?", t)
         if m:
             return m.group(1).strip()
         time.sleep(1)
@@ -399,7 +445,7 @@ def current_profile(p):
 def switch_profile(name, log=print):
     """Act as the given page/profile (same Facebook login). Pages under another login need their own Chrome profile."""
     p = _tab()
-    p.goto("https://www.facebook.com/", wait_until="domcontentloaded")
+    _goto(p, "https://www.facebook.com/")
     time.sleep(4)
     if "login" in p.url:
         raise RuntimeError("Facebook หลุดล็อกอิน — กดปุ่มล็อกอิน Facebook ก่อน")
@@ -407,11 +453,11 @@ def switch_profile(name, log=print):
     if current_profile(p) == name:
         return
     log(f"สลับไปเพจ {name}")
-    p.get_by_role("button", name="Account, your profile").first.click()
+    p.get_by_role("button", name=PROFILE_BTN).first.click()
     time.sleep(2)
     target = p.locator("[role=dialog] >> visible=true").get_by_text(name, exact=True)
     if not target.count():
-        p.get_by_text("See all profiles", exact=True).first.click()
+        p.get_by_text(ALL_PROFILES).first.click()
         time.sleep(3)
         target = p.locator("[role=dialog] >> visible=true").get_by_text(name, exact=True)
     if not target.count():
@@ -421,7 +467,7 @@ def switch_profile(name, log=print):
     for _ in range(6):
         time.sleep(5)
         try:
-            p.goto("https://www.facebook.com/", wait_until="domcontentloaded")
+            _goto(p, "https://www.facebook.com/")
             if current_profile(p) == name:
                 log(f"ตอนนี้โพสต์ในนาม {name}")
                 return
@@ -430,7 +476,7 @@ def switch_profile(name, log=print):
     raise RuntimeError(f"สลับไปเพจ {name} ไม่สำเร็จ")
 
 
-def _set_cover(p, path, log, names=("Choose cover", "Add thumbnail", "Edit")):
+def _set_cover(p, path, log, names=("Choose cover", "Add thumbnail", "Edit", "เลือกภาพปก", "เพิ่มภาพขนาดย่อ", "แก้ไข")):
     """Upload our cover image as the Reel thumbnail (Choose cover / Edit → Upload → Save).
     Best effort: a layout without the option just keeps Facebook's own frame.
     Page-style composers call this on the edit screen with names=("Choose cover",): their settings screen has an
@@ -458,7 +504,8 @@ def _set_cover(p, path, log, names=("Choose cover", "Add thumbnail", "Edit")):
         log("ใส่ภาพปก")
         dlg.locator("input[type=file]").last.set_input_files(path)
         time.sleep(4)
-        dlg.locator('[role=button]:has-text("Save") >> visible=true').last.click()
+        dlg.locator('[role=button]:has-text("Save") >> visible=true').or_(
+            dlg.locator('[role=button]:has-text("บันทึก") >> visible=true')).last.click()
         time.sleep(2)
     except Exception as e:
         log(f"ใส่ภาพปกไม่ได้ ({str(e)[:80]}) — ใช้ภาพจากคลิปแทน")
