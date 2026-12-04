@@ -247,6 +247,13 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
         if not _ai_label(p, False):
             raise RuntimeError("เปิดป้าย AI ไม่ได้")
 
+    if _promote(p, False):  # a paid boost must never ride along with a post
+        log("ปิดปุ่มโปรโมทคลิป")
+        _promote(p, True)
+        time.sleep(1)
+        if _promote(p, False):
+            raise RuntimeError("ปิดปุ่มโปรโมทคลิปไม่ได้ — ไม่โพสต์เพื่อกันเสียเงินค่าโฆษณา")
+
     _wait_for(p, lambda: p.get_by_text(SAFE).first.is_visible(), 420, "Facebook ตรวจคลิป")
     if when:
         log(f"ตั้งเวลา {when:%d/%m %H:%M}")
@@ -337,6 +344,11 @@ def _switch(p, labels, click):
 
 def _ai_label(p, click):
     return _switch(p, AI_LABEL, click)
+
+
+def _promote(p, click):
+    """The "Promote reel" (paid boost) switch on the settings screen."""
+    return _switch(p, ("Promote reel", "โปรโมทคลิป Reels"), click)
 
 
 def _fill_when(p, when):
