@@ -56,11 +56,11 @@ The deck-tile reel on พ่อแมวส้มโซระ made the first sal
 
 ## Other jobs
 - **Page images (profile/cover):** Codex CLI image generation with the model photo attached, Thai text included (check spelling). Example in `autoclip/page-assets/make_bow.py` and `page-assets/bow/`.
-- **Clip library page:** `cliplib.py` lists every clip with its post/cart/comment state; the local page is `http://127.0.0.1:5177/clips`.
+- **Clip library page:** `cliplib.py` lists every clip with its post/cart/comment state; the local page is `http://127.0.0.1:5177/#/library` (`/clips` redirects there).
 - **Debugging Facebook:** `python -X utf8 tools/ac.py look <url> [clicks]` (clicks: text, `role:button:Name`, `css:...`, `nth:N:css`, `hover:Text`, `key:Escape`), screenshot at `jobs/fbtest/fb.png`. Business Suite scheduled list: `https://business.facebook.com/latest/posts/scheduled_posts`.
 
 ## Results and reliability (2026-11-30)
-- `/clips` shows reel views per clip (Business Suite "Published" table, `fb.page_stats` → `stats.save_fb`) and Shopee Affiliate clicks/orders/commission (`shopee.report_text` → `stats.save_shopee`). Refresh: button on /clips or `POST /api/stats/refresh`; the server also refreshes every 6 h when idle.
+- `/clips` shows reel views per clip (Business Suite "Published" table, `fb.page_stats` → `stats.save_fb`) and Shopee Affiliate clicks/orders/commission (`shopee.report_text` → `stats.save_shopee`). Refresh: button on the สถิติ page (`/#/stats`) or `POST /api/stats/refresh`; the server also refreshes every 6 h when idle.
 - Shopee clicks carry no Sub_id, so clicks can't be tied to a clip; orders are matched to a clip only when the bought item is that clip's product.
 - `tools/watchdog.ps1` (installed in the Windows Startup folder by `tools/install_watchdog.ps1`) restarts the server within ~2 min and shows a Windows alert when link comments are more than 1 h behind (`tools/ac.py backlog`).
 - Link comments outrank other tasks, and a long batch posts due comments between products (`auto.BETWEEN`).
