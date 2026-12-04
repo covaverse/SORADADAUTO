@@ -354,7 +354,7 @@ auto.BETWEEN = _comments_between_items
 
 def stats_ticker():
     """Every 6 h, when nothing else is queued: re-read reel numbers (Business Suite) and Shopee Affiliate reports."""
-    last = 0
+    last = time.time()  # first run 6 h after start: the Shopee report can hang and hold up clips
     while True:
         time.sleep(900)
         if time.time() - last < 6 * 3600:
