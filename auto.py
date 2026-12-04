@@ -389,6 +389,8 @@ def make_clip(b, i, log):
         it["flags"] += notes2
     else:
         if voice == pipeline.META_VOICE:
+            if st.get("fallback_voice") == pipeline.META_VOICE:  # "meta voice only": fail rather than narrate with another voice
+                raise RuntimeError("ทำเสียง meta.ai ในช็อตไม่ได้ (ตั้งให้ใช้เสียง meta เท่านั้น)")
             # no meta shots to speak: narrate with the model's voice, else Google Puck (ElevenLabs billing is broken)
             mv = None
             if st.get("model_id"):
