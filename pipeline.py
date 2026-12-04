@@ -161,6 +161,17 @@ def google_tts(text, voice, style="", _tries=3):
 
 def _google_tts_once(text, voice, style="", plain=False):
     os.makedirs(CACHE, exist_ok=True)
+    try:
+        _gkey()
+    except RuntimeError:
+        # No API key on this machine: speak it on the AI Studio web page (user's Google login), as on quota errors.
+        out = os.path.join(CACHE, hashlib.sha1(f"web|{voice}|{text}".encode()).hexdigest()[:16] + ".wav")
+        if not os.path.exists(out):
+            import aistudio
+            print("No Gemini API key: using AI Studio web", flush=True)
+            aistudio.tts(text, voice, out + ".part.wav", "")
+            os.replace(out + ".part.wav", out)
+        return out
     model = _google_model()
     key = hashlib.sha1(f"g2|{voice}|{model}|{style}|{text}".encode()).hexdigest()[:16] + ("p" if plain else "")  # bump g2 when the prompt changes
     out = os.path.join(CACHE, key + ".wav")
