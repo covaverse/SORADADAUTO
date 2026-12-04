@@ -738,10 +738,20 @@ def stock_make():
 
 @app.post("/api/stock/schedule")
 def stock_schedule():
+    """Book a finished batch into the page's next free slots. idxs (optional): only these clips of the batch, so the
+    web page can leave out clips the checker put on hold (catalog/clip_notes.json). Without idxs: every unbooked clip."""
     import stock
     a = request.get_json(force=True)
     page = int(a.get("page_id") or 1)
-    ids = stock.schedule(a["batch"], page)
+    idxs = a.get("idxs")
+    if idxs is not None:
+        try:
+            idxs = {int(i) for i in idxs}
+        except (TypeError, ValueError):
+            return {"error": "รายการคลิปไม่ถูกต้อง"}, 400
+        if not idxs:
+            return {"error": "ไม่มีคลิปที่ตั้งเวลาได้ในชุดนี้"}, 400
+    ids = stock.schedule(a["batch"], page, idxs=idxs)
     if not ids:
         return {"error": "ไม่มีคลิปที่เสร็จแล้วและยังไม่ได้ตั้งเวลาในชุดนี้"}, 400
     c = posts.db()

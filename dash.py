@@ -133,7 +133,7 @@ def _held(B, booked):
             if it.get("status") != "เสร็จ" or not it.get("video") or (bid, i) in booked:
                 continue
             key = f"{bid}:{i}"
-            g = per_batch.setdefault(bid, {"batch": bid, "name": b.get("name", bid), "ready": 0, "held": 0})
+            g = per_batch.setdefault(bid, {"batch": bid, "name": b.get("name", bid), "ready": 0, "held": 0, "ready_idx": []})
             if key in notes:
                 g["held"] += 1
                 try:
@@ -145,6 +145,7 @@ def _held(B, booked):
                              "video": _file(bid, it.get("video"))})
             else:
                 g["ready"] += 1
+                g["ready_idx"].append(i)  # what the page's schedule button books (/api/stock/schedule idxs)
                 ready += 1
     held.sort(key=lambda h: h["key"], reverse=True)
     return {"items": held, "decide": sum(h["decide"] for h in held), "ready": ready, "has_checker": bool(notes),

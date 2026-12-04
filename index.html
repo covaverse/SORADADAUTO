@@ -1704,7 +1704,7 @@ function ezRender() {
   const recent = d.batches.slice(0, 5);
   $('mBatches').innerHTML = recent.map(b => {
     const pct = b.total ? Math.round(b.done / b.total * 100) : 0, h = HELDB && HELDB[b.id];
-    const wait = h ? (h.ready ? `<a class="tag ok" href="#/queue">รอตั้งเวลา ${h.ready}</a>` : '') + (h.held ? `<span class="tag">พักไว้ ${h.held}</span>` : '')
+    const wait = h ? (h.ready ? `<a class="tag ${HELD.has_checker ? 'wait' : 'ok'}" href="#/queue">${HELD.has_checker ? 'รอตรวจ' : 'รอตั้งเวลา'} ${h.ready}</a>` : '') + (h.held ? `<span class="tag">พักไว้ ${h.held}</span>` : '')
       : (b.unscheduled ? `<span class="tag">ยังไม่ตั้งเวลา ${b.unscheduled}</span>` : '');
     return `<div class="ezb"><div class="top2"><b>${esc(bTitle(b))}</b><span class="small">${esc(bWhen(b))}</span></div>
       ${b.working ? `<div class="meter"><i style="width:${pct}%"></i></div>` : ''}
@@ -1724,18 +1724,18 @@ function ezBatches() {
   const pname = id => (d.pages.find(p => p.id === id) || {}).name || ('เพจ ' + id);
   const rows = d.batches.filter(b => b.working || b.unscheduled || b.failed);
   if (!HELDB) { $('ezbatches').innerHTML = '<div class="sub" style="padding:8px 0">กำลังเช็กคลิปที่พักไว้…</div>'; return; }
-  // a batch's "schedule" button books every finished clip nobody booked yet, so it is offered only when none is on hold
+  // the schedule button sends the batch's clips that are not on hold (idxs); clips on hold stay unbooked
   const act = rows.filter(b => b.working || (HELDB[b.id] || {}).ready).slice(0, 6);
   let heldN = 0, failN = 0;
   rows.forEach(b => { heldN += (HELDB[b.id] || {}).held || 0; failN += b.failed || 0; });
   let html = act.map(b => {
     const h = HELDB[b.id] || {ready: 0, held: 0}, ready = h.ready, held = h.held;
     const chips = (b.working ? `<span class="tag wait">กำลังทำ ${b.done}/${b.total}</span>` : '') +
-      (ready ? `<span class="tag ok">พร้อมตั้งเวลา ${ready}</span>` : '') + (held ? `<span class="tag">พักไว้ ${held}</span>` : '');
+      (ready ? `<span class="tag ${HELD.has_checker ? 'wait' : 'ok'}">${HELD.has_checker ? 'รอตรวจ' : 'พร้อมตั้งเวลา'} ${ready}</span>` : '') + (held ? `<span class="tag">พักไว้ ${held}</span>` : '');
     const opts = d.pages.map(p => `<option value="${p.id}" ${p.id === b.page_id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
-    const btn = ready && !held ? `<div class="row2"><select id="ezpg_${b.id}" aria-label="เพจ">${opts}</select>
-        <button class="btn pri sm" onclick="ezSchedule('${b.id}')">📅 ตั้งเวลา ${ready} คลิป</button></div>`
-      : ready ? `<div class="small">ชุดนี้มีคลิปพักไว้ปนอยู่ ปุ่มตั้งเวลาทั้งชุดจะลงคลิปพักไว้ด้วย — เลือกเฉพาะคลิปที่ผ่านที่ "โพสต์เอง (ขั้นสูง)" ด้านล่าง</div>` : '';
+    const btn = ready ? `<div class="row2"><select id="ezpg_${b.id}" aria-label="เพจ">${opts}</select>
+        <button class="btn pri sm" onclick="ezSchedule('${b.id}')">📅 ตั้งเวลา ${ready} คลิป</button></div>` +
+        (held ? `<div class="small">ข้ามคลิปที่พักไว้ ${held} คลิป ไม่ตั้งเวลาให้</div>` : '') : '';
     return `<div class="ezb"><div class="top2"><b>${esc(bTitle(b))}</b><span class="small">${esc(bWhen(b))}</span></div><div class="counts">${chips}</div>${btn}</div>`;
   }).join('');
   if (!act.length) html = `<div class="sub" style="padding:8px 0">${ic('check')} ไม่มีคลิปรอตั้งเวลา — คลิปที่ผ่านการตรวจตั้งเวลาครบแล้ว</div>`;
@@ -1818,10 +1818,13 @@ async function ezMake() {
 async function ezSchedule(bid) {
   const page = +$('ezpg_' + bid).value;
   const pname = (EZ.data.pages.find(p => p.id === page) || {}).name;
-  if (!confirm(`ตั้งเวลาโพสต์คลิปชุดนี้ลงเพจ "${pname}" ต่อจากคิวเดิม?`)) return;
+  const h = HELDB && HELDB[bid], idxs = h && h.ready_idx;
+  if (!idxs || !idxs.length) return ezMsg(3, 'ยังเช็กคลิปที่พักไว้ไม่เสร็จ ลองใหม่อีกครั้ง', 'err');  // never book without the list
+  if (!confirm(`ตั้งเวลาโพสต์ ${idxs.length} คลิปของชุดนี้ลงเพจ "${pname}" ต่อจากคิวเดิม?` +
+      (h.held ? `\nข้ามคลิปที่พักไว้ ${h.held} คลิป` : '') + (HELD.has_checker ? `\nหมายเหตุ: ${idxs.length} คลิปนี้ยังไม่ได้ผ่านการตรวจ` : ''))) return;
   ezMsg(3, 'กำลังจองเวลา…');
   try {
-    const r = await post('/api/stock/schedule', {batch: bid, page_id: page});
+    const r = await post('/api/stock/schedule', {batch: bid, page_id: page, idxs});
     ezMsg(3, `จองแล้ว ${r.ids.length} คลิป: ${r.when.map(thDate).join(', ')} — ระบบกำลังตั้งเวลาใน Facebook ให้`, 'ok');
   } catch (e) { ezMsg(3, e.message, 'err'); }
   ezLoad(); queueLoad();
@@ -1964,7 +1967,7 @@ function renderHome(d) {
   $('hHeldAll').innerHTML = rest.map(hrow).join('');
   const foot = [];
   if (rest.length) foot.push(`<span class="sub">พักไว้อีก ${rest.length} คลิป (ไม่ผ่านการตรวจ ระบบไม่โพสต์)</span><button class="link" onclick="this.textContent = ($('hHeldAll').hidden = !$('hHeldAll').hidden) ? 'ดูรายการ' : 'ซ่อนรายการ'">${$('hHeldAll').hidden ? 'ดูรายการ' : 'ซ่อนรายการ'}</button>`);
-  if (h.ready) foot.push(`<span class="sub">คลิปเสร็จรอตั้งเวลา ${h.ready} คลิป</span><a class="link" href="#/queue">ไปตั้งเวลา</a>`);
+  if (h.ready) foot.push(`<span class="sub">คลิปเสร็จ${h.has_checker ? 'รอตรวจ' : 'รอตั้งเวลา'} ${h.ready} คลิป</span><a class="link" href="#/queue">ไปที่คิวโพสต์</a>`);
   $('hHeldFoot').innerHTML = foot.map(f => `<div class="cardfoot">${f}</div>`).join(''); $('hHeldFoot').hidden = !foot.length;
   $('hHeldCard').hidden = !h.has_checker && !h.items.length && !h.ready;
   // pages + status
