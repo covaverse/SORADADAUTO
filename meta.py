@@ -599,10 +599,15 @@ def _download(p, src, out):
             f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); }); }""", src)
         data = base64.b64decode(b64)
     else:
-        r = p.context.request.get(src, timeout=120000)
-        if not r.ok:
-            raise RuntimeError(f"ดาวน์โหลดวิดีโอไม่ได้ ({r.status})")
-        data = r.body()
+        try:
+            r = p.context.request.get(src, timeout=60000)
+            if not r.ok:
+                raise RuntimeError(f"ดาวน์โหลดวิดีโอไม่ได้ ({r.status})")
+            data = r.body()
+        except Exception as e:  # the CDN sometimes aborts Playwright's request: plain HTTPS gets the same signed URL
+            print("video download retry without browser:", str(e)[:80], flush=True)
+            import urllib.request
+            data = urllib.request.urlopen(urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0"}), timeout=120).read()
     with open(out, "wb") as f:
         f.write(data)
     return out
@@ -610,8 +615,12 @@ def _download(p, src, out):
 
 def grab_videos(out_dir, skip=()):
     """Download every video currently on the meta.ai page (for when you generate by hand)."""
+    import hashlib
+    md5 = lambda f: hashlib.md5(open(f, "rb").read()).hexdigest()
     p = page()
     os.makedirs(out_dir, exist_ok=True)
+    # The page can show an earlier video again under a new URL: compare content, not just URLs.
+    known = {md5(os.path.join(out_dir, f)) for f in os.listdir(out_dir) if f.endswith(".mp4")}
     saved = []
     for src in dict.fromkeys(_video_srcs(p)):
         if src in skip:
@@ -619,7 +628,12 @@ def grab_videos(out_dir, skip=()):
         out = os.path.join(out_dir, f"meta_{int(time.time()*1000)}.mp4")
         try:
             _download(p, src, out)
-            if os.path.getsize(out) > 20000:
+            if md5(out) in known:
+                os.remove(out)  # same bytes as a shot we already have
+                if isinstance(skip, set):
+                    skip.add(src)  # never offer this copy again; a failed download stays eligible for a retry
+            elif os.path.getsize(out) > 20000:
+                known.add(md5(out))
                 saved.append({"file": out, "src": src})
             else:
                 os.remove(out)
@@ -670,6 +684,8 @@ def gen_video(prompt, out_dir, prefix="Animate: ", image=None, timeout=300):
                 raise RuntimeError("meta.ai ปฏิเสธการสร้างวิดีโอนี้ (I can't generate this video)")
             if re.search(r"You reached your limit|quota limit on video", tail):
                 raise RuntimeError("meta.ai เต็มโควตาสร้างวิดีโอของวันนี้ — รอโควตารีเซ็ตแล้วกดทำต่อ")
+            if re.search(r"บัญชีไหน|which (?:Instagram )?account (?:should|would|do) ", tail, re.I):
+                raise RuntimeError("meta.ai ถามกลับว่าจะใช้รูปจากไอจีบัญชีไหน แทนที่จะสร้างวิดีโอ")
             if "Something went wrong" in tail:
                 raise RuntimeError("meta.ai error: Something went wrong")
             if re.search(r"didn.t go through|overloaded", tail):
