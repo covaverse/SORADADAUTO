@@ -551,6 +551,26 @@ def stats_refresh():
     return {"ok": True, "tasks": [_queue("fbstats", {}), _queue("affstats", {})]}
 
 
+# ---------- read-only views for the dashboard UI (dash.py: never writes, never touches Chrome) ----------
+@app.get("/api/dashboard")
+def api_dashboard():
+    import dash
+    return jsonify(dash.dashboard(request.args.get("days") or 28))
+
+
+@app.get("/api/planner")
+def api_planner():
+    import dash
+    a = request.args
+    return jsonify(dash.planner(a.get("start", ""), a.get("days") or 7, a.get("page", "")))
+
+
+@app.get("/api/logins")
+def api_logins():
+    import dash
+    return jsonify(dash.logins())
+
+
 @app.get("/api/cliplib")
 def cliplib_list():
     import cliplib
