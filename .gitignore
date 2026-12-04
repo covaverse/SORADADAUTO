@@ -34,6 +34,9 @@ __pycache__/
 # sample captions with affiliate links
 luggage_*.txt
 
+# product and clip list written by tools/clip_list.py
+รายการสินค้าและคลิป.md
+
 # docs images are shared on purpose
 !docs/**
 
