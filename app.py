@@ -190,6 +190,24 @@ def run_task(t):
     if kind == "affstats":  # Shopee Affiliate order/click reports → stats.save_shopee (reloaded each run)
         import importlib, stats; importlib.reload(shopee); importlib.reload(stats)
         return stats.save_shopee(shopee.report_text("orders"), shopee.report_text("clicks", 2), log)
+    if kind == "fbtrash":  # move the acting page's old posts/reels to Facebook's trash (restorable 30 days)
+        import importlib; importlib.reload(fb)
+        if a.get("page"):
+            fb.switch_profile(a["page"], log)
+        if a.get("url"):  # page timeline: trash post by post through each post's "..." menu
+            return fb.feed_trash(a["url"], a.get("keep_text") or [], bool(a.get("dry_run")),
+                                 int(a.get("limit") or 2000), log, posts.STOP)
+        return fb.trash_old(a.get("keep_ids") or [], a.get("keep_text") or [], bool(a.get("dry_run")),
+                            int(a.get("limit") or 2000), log, posts.STOP)
+    if kind == "fbdelete":  # PERMANENT bulk delete of the acting page's own posts (content library), keep_text kept
+        import importlib; importlib.reload(fb)
+        if a.get("page"):
+            fb.switch_profile(a["page"], log)
+        if a.get("url"):  # page Reels tab: open each reel and delete it from its own "..." menu
+            return fb.reels_delete(a["url"], a.get("keep_ids") or [], bool(a.get("dry_run")),
+                                   int(a.get("limit") or 2000), log, posts.STOP)
+        return fb.delete_old(a.get("keep_text") or [], bool(a.get("dry_run")), int(a.get("batch") or 50), log,
+                             posts.STOP)
     if kind == "fblook":
         import importlib; importlib.reload(fb)  # debug task: pick up fb.py edits without a restart
         return fb.look(os.path.join(d, "fb.png"), a.get("url"), a.get("clicks") or [], a.get("wait", 4))

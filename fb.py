@@ -524,6 +524,318 @@ def _set_cover(p, path, log, names=("Choose cover", "Add thumbnail", "Edit", "�
         p.keyboard.press("Escape")
 
 
+TRASHABLE = re.compile(r"ได้เพิ่มวิดีโอใหม่|ได้เพิ่มรูปภาพ|ได้อัปเดตสถานะ|ได้แชร์|ได้โพสต์|ได้อัพเดต|ได้อัปเดต"
+                       r"|added a new video|added a new photo|added \d+ new photos|updated (his|her|their) status|shared|posted")
+TO_TRASH = _any("Move to trash", "ย้ายไปที่ถังขยะ", "ย้ายไปถังขยะ")
+CONFIRM_TRASH = _any("Move", "Move to trash", "ย้าย", "ย้ายไปที่ถังขยะ", "ย้ายไปถังขยะ", "Confirm", "ยืนยัน")
+
+
+def trash_old(keep_ids=(), keep_text=(), dry_run=False, limit=2000, log=print, stop=None):
+    """Move the acting page's own posts and reels to Facebook's trash (restorable for 30 days) one by one from
+    the activity log, skipping anything linked to keep_ids or containing keep_text. Never uses Delete.
+    dry_run only opens each menu to confirm the trash option is there, then closes it."""
+    p = _tab()
+    _goto(p, "https://www.facebook.com/me/allactivity")
+    time.sleep(5)
+    sel = ("[role=button][aria-label^='ตัวเลือกเพิ่มเติมสำหรับ']:not([data-ac-done]),"
+           "[role=button][aria-label^='More options for']:not([data-ac-done])")
+    done = kept = skipped = idle = 0
+    while done < limit and not (stop and stop.is_set()):
+        btns = p.locator(sel + " >> visible=true")
+        if not btns.count():
+            idle += 1
+            if idle > 8:
+                break
+            # the log loads older items as its last entry scrolls into view (End alone doesn't trigger it)
+            p.evaluate("""() => { const b = [...document.querySelectorAll("[role=button][aria-label^='ตัวเลือกเพิ่มเติม'],[role=button][aria-label^='More options']")];
+                if (b.length) b[b.length - 1].scrollIntoView({block: 'center'}); window.scrollBy(0, 2000); }""")
+            p.mouse.wheel(0, 4000)
+            time.sleep(4)
+            continue
+        idle = 0
+        b = btns.first
+        info = b.evaluate("""e => { e.dataset.acDone = 1;
+            let n = e, links = [];
+            for (let k = 0; k < 8 && n; k++) { n = n.parentElement;
+                if (n) links = [...n.querySelectorAll('a[href]')].map(a => a.href);
+                if (links.some(h => /\\/(reel|videos|posts|photo|permalink|story)/.test(h))) break; }
+            return {label: e.getAttribute('aria-label') || '', text: n ? n.innerText : '', links}; }""")
+        if not TRASHABLE.search(info["label"]):
+            continue  # likes, comments, mentions: not the page's own posts
+        blob = info["text"] + " " + " ".join(info["links"])
+        if any(k and k in blob for k in list(keep_ids) + list(keep_text)):
+            kept += 1
+            log("ข้ามคลิปที่ต้องเก็บไว้")
+            continue
+        what = info["text"].replace("\n", " ")[:70]
+        b.scroll_into_view_if_needed(timeout=5000)
+        b.click(timeout=8000)
+        item = p.get_by_role("menuitem", name=TO_TRASH)
+        try:
+            _wait_for(p, lambda: item.first.is_visible(), 6, "เมนูย้ายไปถังขยะ")
+        except RuntimeError:
+            p.keyboard.press("Escape")
+            skipped += 1
+            log(f"ไม่มีตัวเลือกย้ายไปถังขยะ — ข้าม: {what}")
+            continue
+        if dry_run:
+            p.keyboard.press("Escape")
+            done += 1
+            log(f"[ทดสอบ] จะย้ายไปถังขยะ: {what}")
+            time.sleep(1)
+            continue
+        item.first.click()
+        time.sleep(2)
+        ok = p.locator("[role=dialog] >> visible=true").get_by_role("button", name=CONFIRM_TRASH)
+        if ok.count():
+            ok.last.click()
+        _wait_for(p, lambda: not p.locator("[role=dialog] >> visible=true").count(), 30, "Facebook ย้ายไปถังขยะ")
+        done += 1
+        log(f"ย้ายไปถังขยะแล้ว {done}: {what}")
+        time.sleep(8 + (done % 5) * 2)  # go slowly: hundreds of quick removals can get the account rate-limited
+    seen = p.locator("[data-ac-done]").count()
+    log(f"รายการในบันทึกกิจกรรมที่ไล่ดู {seen} — ท้ายหน้า: " + p.evaluate("() => document.body.innerText.slice(-400)").replace("\n", " | "))
+    return {"trashed": 0 if dry_run else done, "would_trash": done if dry_run else 0, "kept": kept, "skipped": skipped,
+            "seen": seen}
+
+
+def feed_trash(url, keep_text=(), dry_run=False, limit=2000, log=print, stop=None):
+    """Move the acting page's posts to Facebook's trash one by one from its own timeline (url), using each
+    post's "..." menu. Skips posts whose text contains any keep_text. Trash empties itself after 30 days."""
+    if stop:
+        stop.clear()  # a stop sent to an earlier task must not end this one
+    p = _tab()
+    _goto(p, url)
+    time.sleep(6)
+    sel = ("[role=button][aria-label^='การดำเนินการสำหรับโพสต์นี้']:not([data-ac-done]),"
+           "[role=button][aria-label^='Actions for this post']:not([data-ac-done])")
+    done = kept = skipped = idle = fails = 0
+    while done < limit and not (stop and stop.is_set()):
+        btns = p.locator(sel + " >> visible=true")
+        if not btns.count():
+            idle += 1
+            if idle > 8:
+                break
+            p.mouse.wheel(0, 3000)
+            time.sleep(4)
+            continue
+        idle = 0
+        b = btns.first
+        text = b.evaluate("""e => { e.dataset.acDone = 1; let n = e;
+            const sel = "[aria-label^='การดำเนินการสำหรับโพสต์นี้'],[aria-label^='Actions for this post']";
+            while (n.parentElement && n.parentElement.querySelectorAll(sel).length === 1) n = n.parentElement;
+            return n.innerText || ''; }""")
+        if any(k and k in text for k in keep_text):
+            kept += 1
+            log("ข้ามคลิปที่ต้องเก็บไว้")
+            continue
+        what = text.replace("\n", " ")[:70]
+        try:
+            b.scroll_into_view_if_needed(timeout=5000)
+            b.click(timeout=8000)
+        except Exception:
+            p.keyboard.press("Escape")
+            skipped += 1
+            continue  # post re-rendered or left the page; the next pass picks it up again
+        item = p.get_by_role("menuitem", name=re.compile("ย้ายไปที่ถังขยะ|ย้ายไปถังขยะ|Move to trash"))
+        try:
+            _wait_for(p, lambda: item.first.is_visible(), 6, "เมนูย้ายไปถังขยะ")
+        except RuntimeError:
+            p.keyboard.press("Escape")
+            skipped += 1
+            log(f"ไม่มีตัวเลือกย้ายไปถังขยะ — ข้าม: {what}")
+            continue
+        if dry_run:
+            p.keyboard.press("Escape")
+            done += 1
+            log(f"[ทดสอบ] จะย้ายไปถังขยะ: {what}")
+            time.sleep(1)
+            continue
+        item.first.click()
+        time.sleep(2)
+        ok = p.locator("[role=dialog] >> visible=true").get_by_role("button", name=CONFIRM_TRASH)
+        if ok.count():
+            ok.last.click()
+        try:
+            _wait_for(p, lambda: not p.locator("[role=dialog] >> visible=true").count(), 30, "Facebook ย้ายไปถังขยะ")
+        except RuntimeError:
+            p.keyboard.press("Escape")
+            fails += 1
+            log(f"Facebook ไม่ตอบสนอง ({fails}): {what}")
+            if fails >= 3:
+                break
+            time.sleep(30)
+            continue
+        fails = 0
+        done += 1
+        log(f"ย้ายไปถังขยะแล้ว {done}: {what}")
+        time.sleep(6 + (done % 5) * 2)
+    return {"trashed": 0 if dry_run else done, "would_trash": done if dry_run else 0, "kept": kept,
+            "skipped": skipped, "stuck": fails}
+
+
+def reels_delete(page_url, keep_ids=(), dry_run=False, limit=2000, log=print, stop=None):
+    """PERMANENTLY delete the acting page's reels one by one: gather reel links from the page's Reels tab,
+    open each, "..." → Delete → confirm. Reels whose id is in keep_ids are never opened."""
+    if stop:
+        stop.clear()
+    p = _tab()
+    tab = page_url + ("&" if "?" in page_url else "?") + "sk=reels_tab"
+    done = fails = rounds = 0
+    tried = set()
+    while done < limit and not (stop and stop.is_set()) and rounds < 50:
+        rounds += 1
+        _goto(p, tab)
+        time.sleep(5)
+        ids = []
+        for _ in range(6):
+            ids = p.evaluate("""() => [...new Set([...document.querySelectorAll('a[href*="/reel/"]')]
+                .map(a => (a.href.match(/\\/reel\\/(\\d+)/) || [])[1]).filter(Boolean))]""")
+            p.mouse.wheel(0, 4000)
+            time.sleep(2)
+        todo = [i for i in ids if i not in keep_ids and i not in tried]
+        log(f"คลิป Reels บนหน้าเพจ {len(ids)} — จะลบ {len(todo)}")
+        if not todo:
+            break
+        for rid in todo:
+            if done >= limit or (stop and stop.is_set()):
+                break
+            tried.add(rid)
+            _goto(p, f"https://www.facebook.com/reel/{rid}/")
+            time.sleep(4)
+            if rid not in p.url:
+                log(f"เปิดคลิป {rid} ไม่ได้ — ข้าม")
+                continue
+            try:
+                p.locator("[aria-label='ตัวเลือกเพิ่มเติม'],[aria-label='More options'] >> visible=true").first.click(timeout=8000)
+                item = p.get_by_role("menuitem", name=_any("ลบ", "Delete"))
+                _wait_for(p, lambda: item.first.is_visible(), 6, "เมนูลบ")
+            except Exception:
+                p.keyboard.press("Escape")
+                log(f"ไม่มีเมนูลบ — ข้าม {rid}")
+                continue
+            if rid not in p.url:  # the viewer moved on to another reel while the menu opened
+                p.keyboard.press("Escape")
+                continue
+            if dry_run:
+                p.keyboard.press("Escape")
+                done += 1
+                log(f"[ทดสอบ] จะลบ {rid}")
+                continue
+            item.first.click()
+            time.sleep(2)
+            ok = p.locator("[role=dialog] >> visible=true").get_by_role("button", name=_any("ลบ", "Delete", "ยืนยัน", "Confirm"))
+            if ok.count():
+                ok.last.click()
+            try:
+                _wait_for(p, lambda: not p.locator("[role=dialog] >> visible=true").get_by_role(
+                    "button", name=_any("ลบ", "Delete", "ยืนยัน", "Confirm")).count(), 30, "Facebook ลบคลิป")
+            except RuntimeError:
+                p.keyboard.press("Escape")
+                fails += 1
+                log(f"Facebook ไม่ตอบสนอง ({fails}) {rid}")
+                if fails >= 3:
+                    return {"deleted": done, "stuck": fails}
+                time.sleep(30)
+                continue
+            fails = 0
+            done += 1
+            log(f"ลบคลิปถาวรแล้ว {done}: {rid}")
+            time.sleep(6 + (done % 5) * 2)
+    return {"deleted": 0 if dry_run else done, "would_delete": done if dry_run else 0, "stuck": fails}
+
+
+LIBRARY = ("https://www.facebook.com/professional_dashboard/content/content_library/?date_range=LIFETIME"
+           "&filter=PUBLISHED&placement_type=ALL&post_type=ALL_CONTENT&sort_by=DATE&sorting_method=METRICS_DESCENDING")
+
+
+def _library_rows(p):
+    """Content library rows: [{i, text}] for each row checkbox (text = the row's preview + "status • date" line)."""
+    return p.evaluate("""() => [...document.querySelectorAll("input[aria-label='เลือกโพสต์'],input[aria-label='Select post']")]
+        .map((c, i) => { let n = c;
+            // the row = the nearest ancestor that also holds the row's own "..." actions button
+            for (let k = 0; k < 14 && n; k++) { n = n.parentElement;
+                if (n && n.querySelector("[aria-label='การดำเนินการสำหรับโพสต์นี้'],[aria-label='Actions for this post']")) break; }
+            return {i, text: n ? n.innerText.slice(0, 5000) : '', checked: c.checked}; })""")
+
+
+def delete_old(keep_text=(), dry_run=False, batch=50, log=print, stop=None):
+    """PERMANENTLY delete the acting page's own published posts/reels from the Business dashboard content library,
+    50 at a time, keeping rows that contain any keep_text. Only rows whose line reads "เผยแพร่แล้ว •"/"Published •"
+    (the page's own timeline) are picked; posts the page made in groups are left alone."""
+    p = _tab()
+    total = rounds = idle = 0
+    while not (stop and stop.is_set()):
+        _goto(p, LIBRARY)
+        time.sleep(8)
+        pick, kept, others = [], 0, 0
+        same = 0
+        for _ in range(60):  # the table renders only the rows in view: scroll it until page posts show up
+            rows = _library_rows(p)
+            pick, kept, others = [], 0, 0
+            for r in rows:
+                t = r["text"]
+                if any(k and k in t for k in keep_text):
+                    kept += 1
+                elif re.search(r"(เผยแพร่แล้ว|Published)\s*•", t):
+                    pick.append(r)
+                else:
+                    others += 1
+            if pick:
+                break
+            sig = [r["text"][:60] for r in rows]
+            last = p.locator("input[aria-label='เลือกโพสต์'],input[aria-label='Select post']").last
+            try:
+                box = last.bounding_box()
+                p.mouse.move(box["x"] + 300, box["y"])  # wheel over the table, not the page
+            except Exception:
+                pass
+            p.mouse.wheel(0, 1200)
+            time.sleep(3)
+            if [r["text"][:60] for r in _library_rows(p)] == sig:
+                same += 1
+                if same >= 3:
+                    break  # bottom of the table
+            else:
+                same = 0
+        pick = pick[:batch]
+        log(f"โหลดได้ {len(rows)} แถว: โพสต์ของเพจ {len(pick)}, เก็บไว้ {kept}, อื่นๆ {others}")
+        if not pick:
+            log(f"ไม่เหลือโพสต์ของเพจให้ลบแล้ว (เก็บไว้ {kept}, โพสต์ในกลุ่ม/อื่นๆ {others})")
+            break
+        if dry_run:
+            log(f"[ทดสอบ] รอบแรกจะลบ {len(pick)} โพสต์ (เก็บไว้ {kept}, ข้ามโพสต์ในกลุ่ม/อื่นๆ {others})")
+            picked = {r["i"] for r in pick}
+            for r in rows:
+                if r["i"] not in picked:
+                    log("  (ไม่ลบ) " + r["text"].replace("\n", " ")[:110])
+            for r in pick[:8]:
+                log("  - " + r["text"].replace("\n", " ")[:90])
+            break
+        boxes = p.locator("input[aria-label='เลือกโพสต์'],input[aria-label='Select post']")
+        for r in pick:
+            boxes.nth(r["i"]).check(timeout=8000)
+            time.sleep(0.3)
+        rows = _library_rows(p)
+        bad = [r for r in rows if r["checked"] and (any(k and k in r["text"] for k in keep_text)
+                                                     or not re.search(r"(เผยแพร่แล้ว|Published)\s*•", r["text"]))]
+        got = sum(r["checked"] for r in rows)
+        if bad or got != len(pick):
+            raise RuntimeError(f"เลือกโพสต์ไม่ตรง (เลือก {got}, ตั้งใจ {len(pick)}, ผิด {len(bad)}) — หยุดก่อนลบ")
+        # the toolbar's "..." (first one on the page) holds the bulk "Delete post" action
+        p.locator("[aria-label='การดำเนินการสำหรับโพสต์นี้'],[aria-label='Actions for this post']").first.click(timeout=8000)
+        p.get_by_role("menuitem", name=_any("ลบโพสต์", "Delete post", "Delete posts")).first.click(timeout=8000)
+        dlg = p.locator("[role=dialog] >> visible=true").last
+        _wait_for(p, lambda: dlg.count() > 0, 10, "กล่องยืนยันการลบ")
+        dlg.get_by_role("button", name=_any("ยืนยัน", "Confirm", "ลบ", "Delete")).last.click(timeout=8000)
+        _wait_for(p, lambda: not p.locator("[role=dialog] >> visible=true").count(), 60, "Facebook ลบโพสต์")
+        total += len(pick)
+        rounds += 1
+        log(f"ลบถาวรแล้ว {total} โพสต์ (รอบที่ {rounds})")
+        time.sleep(20)  # pause between batches so Facebook doesn't throttle the account
+    return {"deleted": total, "rounds": rounds, "dry_run": dry_run}
+
+
 PUBLISHED = "https://business.facebook.com/latest/posts/published_posts"
 
 
