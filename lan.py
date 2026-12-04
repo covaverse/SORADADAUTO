@@ -4,6 +4,8 @@
 # Settings live outside the repo: %LOCALAPPDATA%\autoclip\lan.json (password hash + session key).
 import ipaddress, json, os, secrets, socket
 
+from urllib.parse import urlsplit
+
 from flask import redirect, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -71,7 +73,13 @@ def setup(app):
 
     @app.before_request
     def _guard():
+        # Another website open in the browser must not be able to send commands here (CSRF, DNS rebinding).
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            return {"error": "คำสั่งต้องมาจากหน้า SORADADAUTO เท่านั้น"}, 403
         if is_local():
+            if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
+                return {"error": "forbidden host"}, 403
             return None
         try:
             if not ipaddress.ip_address(request.remote_addr or "").is_private:
@@ -135,5 +143,6 @@ button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;backg
 <input type="password" id="pw" autofocus placeholder="รหัสผ่าน"><button>เข้าใช้งาน</button><div class="err" id="err"></div></form>
 <script>async function go(e){e.preventDefault();
 const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:document.getElementById('pw').value})});
-if(r.ok){const n=new URLSearchParams(location.search).get('next')||'/';location.href=n.startsWith('/')?n:'/';}
+if(r.ok){const n=new URLSearchParams(location.search).get('next')||'/';let u;try{u=new URL(n,location.origin)}catch(_){}
+location.href=u&&u.origin===location.origin?u.href:'/';}
 else{document.getElementById('err').textContent=(await r.json().catch(()=>({}))).error||'เข้าไม่ได้';}}</script></body></html>"""
