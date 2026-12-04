@@ -11,7 +11,10 @@ def _tab(url=None):
             if url:
                 p.goto(url, wait_until="domcontentloaded")
             return p
-    p = ctx.new_page()
+    # no Facebook tab open: reuse an Affiliate tab for Affiliate pages instead of leaving a new one behind each time
+    aff = "https://affiliate.shopee.co.th/"
+    p = next((x for x in ctx.pages if not x.is_closed() and x.url.startswith(aff)), None) if (url or "").startswith(aff) else None
+    p = p or ctx.new_page()
     p.goto(url or "https://www.facebook.com/", wait_until="domcontentloaded")
     return p
 
@@ -55,7 +58,16 @@ def look(out_png, url=None, clicks=(), wait=4):
     inputs = p.evaluate("""() => [...document.querySelectorAll('input,[contenteditable=true],[role=textbox],[role=combobox],[role=spinbutton]')]
         .filter(e => e.offsetParent).map(e => [e.tagName, e.type||'', e.getAttribute('role')||'', e.getAttribute('aria-label')||e.placeholder||'', e.value||e.innerText||''].join(' | '))""")
     reels = p.evaluate("""() => [...new Set([...document.querySelectorAll('a[href*="/reel/"]')].map(a => a.href.split('?')[0]))]""")
-    return {"url": p.url, "text": p.evaluate("() => document.body.innerText.slice(0, 3000)"), "reels": reels, "inputs": inputs, "buttons": list(dict.fromkeys(btns))[:150]}
+    main = p.evaluate("""() => { const d = [...document.querySelectorAll('[role=dialog]')].filter(e => e.offsetParent).pop();
+        const m = d || document.querySelector('[role=main]') || document.body;
+        const btn = [...m.querySelectorAll('[role=button],[role=menuitem],[role=option],[role=radio],[role=checkbox],[role=switch],input,textarea,[contenteditable]')]
+          .filter(e => e.offsetParent).map(e => '[' + (e.getAttribute('role') || e.tagName) + '] ' + (e.getAttribute('aria-label') || e.innerText || e.placeholder || e.value || '').trim().slice(0, 60));
+        const lb = [...document.querySelectorAll('[role=listbox],ul[role],[role=menu]')].filter(e => e.offsetParent)
+          .map(e => e.innerText.slice(0, 1500)).join('\\n~~\\n');
+        return (d ? 'DIALOG\\n' : '') + m.innerText.slice(0, 4000) + '\\n--- controls\\n' + btn.join('\\n') + '\\n--- lists\\n' + lb; }""")
+    cards = p.evaluate("""() => [...document.querySelectorAll('a[href*="product_offer/"],a[href*="/product/"]')].map(a => a.href + ' | ' +
+        ((a.closest('[class*=card],[class*=Card],[class*=item]') || a).innerText || '').replace(/\\s+/g, ' ').slice(0, 260))""")
+    return {"url": p.url, "cards": list(dict.fromkeys(cards)), "main": main, "text": p.evaluate("() => document.body.innerText.slice(0, 3000)"), "reels": reels, "inputs": inputs, "buttons": list(dict.fromkeys(btns))[:150]}
 
 
 CREATE = "https://www.facebook.com/reels/create/?surface=ADDL_PROFILE_PLUS"
