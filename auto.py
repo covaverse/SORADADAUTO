@@ -366,8 +366,14 @@ def make_clip(b, i, log):
                 full += f". Visual style: {st['vstyle']}"
             if groups:
                 said = " ".join(l.split("||")[0].strip() for l in groups[k])
-                full += (". The presenter talks to the camera in Thai language only (natural Bangkok Thai, no English)"
-                         f" and says exactly: \"{said}\"")
+                if face or _model_face(st):  # a described presenter without a photo speaks on camera too
+                    full += (". The presenter talks to the camera in Thai language only (natural Bangkok Thai, no English)"
+                             f" and says exactly: \"{said}\"")
+                else:  # hands-only styles: an off-screen narrator, so meta.ai doesn't add a person to speak
+                    who = "female" if "ผู้หญิง" in (st.get("voice_style") or "") else "male"
+                    full += (f". Off-screen {who} voice-over narration only: no person, face or head ever appears on"
+                             " screen, only hands. The narrator speaks Thai language only (natural Bangkok Thai,"
+                             f" no English) and says exactly: \"{said}\"")
             got = meta.gen_video(full, os.path.join(d, "clips"), st.get("prefix") or "Animate: ",
                                  [face, img] if face and img else (face or img))
             clips += [g["file"] for g in got[:1]]
@@ -378,7 +384,8 @@ def make_clip(b, i, log):
     lines = [l for l in script.splitlines() if l.strip()]
     if voice == pipeline.META_VOICE and groups and len(clips) >= len(groups):
         out, notes2 = pipeline.render_meta(d, clips[:len(groups)], groups, hook, st.get("hl_style") or "keyword",
-                                           st.get("anim", True), st.get("cta", True), st.get("sub") or {}, log)
+                                           st.get("anim", True), st.get("cta", True), st.get("sub") or {}, log,
+                                           presenter=_model_face(st))
         it["flags"] += notes2
     else:
         if voice == pipeline.META_VOICE:

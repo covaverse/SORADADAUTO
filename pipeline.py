@@ -923,7 +923,10 @@ def compose(job, out="final.mp4", hook="", hl_style="keyword", anim=True, cta=Tr
     label_y = None
     if tl.get("labels"):  # keep the big labels off the presenter's face (checked on the cut footage)
         spans = [(c["start"], c["end"]) for c in cues]
-        label_y = label_slots(cues, tl["labels"], face_spans(os.path.join(job, "base.mp4"), spans))
+        faces = face_spans(os.path.join(job, "base.mp4"), spans)
+        if tl.get("presenter"):  # on-camera presenter but no face found (or no OpenCV): assume the upper half
+            faces = [f or (150, 1050) for f in faces]
+        label_y = label_slots(cues, tl["labels"], faces)
     sfx_at = write_ass(cues, os.path.join(job, "subs.ass"), hook=hook, hl_style=hl_style, anim=anim, cta=cta_span,
                        labels=tl.get("labels"), motion=tl.get("motion", False), label_y=label_y, **sub)
     fx = _sfx()
@@ -1188,7 +1191,7 @@ def _whisper_model():
     return _whisper
 
 
-def render_meta(job, clips, groups, hook="", hl_style="keyword", anim=True, cta=True, sub=None, log=print,
+def render_meta(job, clips, groups, hook="", hl_style="keyword", anim=True, cta=True, sub=None, log=print, presenter=False,
                 labels_on=True, cta_text=None):
     """Presenter-speaks mode: each meta.ai shot already contains its own Thai speech (groups[i] = the lines it
     was asked to say). Shots play in order, uncut, each trimmed after its last word; their audio is the voice.
@@ -1231,7 +1234,7 @@ def render_meta(job, clips, groups, hook="", hl_style="keyword", anim=True, cta=
         wv.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
     json.dump({"cues": cues, "voice": t, "duration": t, "story": "fast" if labels_on else "drama",
                "labels": labels if labels_on else None, "motion": bool(labels_on),
-               "meta_voice": True}, open(os.path.join(job, "timeline.json"), "w", encoding="utf-8"),
+               "meta_voice": True, "presenter": bool(presenter)}, open(os.path.join(job, "timeline.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
     log("ตัดต่อรวมเสียง + ซับ")
     return compose(job, "final.mp4", hook, hl_style, anim, cta, 0.0, sub, log, cta_text), notes
