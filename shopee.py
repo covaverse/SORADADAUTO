@@ -280,3 +280,22 @@ def report_text(kind="orders", pages=5):
         return out
     finally:
         p.close()
+
+
+# ---------- one Shopee job at a time ----------
+# app.py runs the Shopee lane (harvest, reports) and the clip lane (affiliate link inside a batch) at the same
+# time. Each call uses its own tab, but two at once look like a bot to Shopee, so they take turns per call.
+import functools, threading  # noqa: E402
+_LOCK = threading.RLock()
+
+
+def _one_at_a_time(f):
+    @functools.wraps(f)
+    def run(*a, **k):
+        with _LOCK:
+            return f(*a, **k)
+    return run
+
+
+for _name in ("product", "product_links", "peek_video", "affiliate_link", "report_text"):
+    globals()[_name] = _one_at_a_time(globals()[_name])

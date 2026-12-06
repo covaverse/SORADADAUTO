@@ -1,6 +1,7 @@
 # Drives meta.ai in a real Chrome window with its own profile, logged in by the user.
-# All calls must come from one thread (Playwright sync API); app.py runs them on its worker.
-import base64, os, re, time
+# Playwright's sync API is bound to the thread that started it, so each app.py lane (clip / Facebook / Shopee)
+# gets its own Playwright + CDP connection to the same Chrome (thread-local below) and works in its own tabs.
+import base64, os, re, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Outside OneDrive: syncing a live Chrome profile locks and corrupts files.
@@ -22,8 +23,8 @@ def _spawn(args):
     except OSError:  # job object refuses breakaway
         subprocess.Popen(args, creationflags=DETACH & ~0x01000000)
 
-_pw = None
-_browser = None
+_T = threading.local()      # per thread: .pw (Playwright), .browser (CDP connection)
+_START = threading.Lock()   # only one thread may (re)start Chrome
 
 
 def _cdp_up():
@@ -59,15 +60,14 @@ def _close_chrome():
 def login(urls=None):
     """Close our Chrome, then open it bare: no debug port, no Playwright attached.
     Facebook's login/2FA pages stay blank while automation is attached."""
-    global _browser
-    import subprocess
-    if _browser is not None:
+    b = getattr(_T, "browser", None)
+    if b is not None:
         try:
-            _browser.close()
+            b.close()
         except Exception:
             pass
-        _browser = None
-    _close_chrome()
+        _T.browser = None
+    _close_chrome()  # the other lanes' connections drop with it; they reconnect on their next call
     os.makedirs(PROFILE, exist_ok=True)
     _spawn([CHROME, f"--user-data-dir={PROFILE}", "--no-first-run", "--no-default-browser-check",
             "--start-maximized", *(urls or [URL])])
@@ -77,10 +77,33 @@ def login(urls=None):
 def _context():
     """Plain Chrome started by us (no automation flags), then Playwright attaches over
     the DevTools port. Closing the window is fine; it reopens."""
-    global _pw, _browser
+    b = getattr(_T, "browser", None)
+    if b is not None and b.is_connected() and _cdp_up():
+        return b.contexts[0]
+    with _START:
+        _start_chrome()
+    from playwright.sync_api import sync_playwright
+    if getattr(_T, "pw", None) is None:
+        _T.pw = sync_playwright().start()
+    _T.browser = _T.pw.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}")
+    ctx = _T.browser.contexts[0]
+    try:
+        n = restore_cookies(ctx)
+        if n:
+            print(f"cookies: restored {n} from backup", flush=True)
+    except Exception as e:
+        print("cookies: restore failed:", e, flush=True)
+    return ctx
+
+
+# A lane whose tab isn't in front must keep full speed (meta.ai polling, uploads), so Chrome is started with
+# background throttling off. Takes effect the next time AutoClip starts Chrome.
+NO_THROTTLE = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+               "--disable-backgrounding-occluded-windows"]
+
+
+def _start_chrome():
     import subprocess
-    if _browser is not None and _browser.is_connected() and _cdp_up():
-        return _browser.contexts[0]
     if not _cdp_up():
         pids = _profile_chrome_pids()
         if pids:
@@ -97,25 +120,13 @@ def _context():
             time.sleep(1)
         os.makedirs(PROFILE, exist_ok=True)
         _spawn([CHROME, f"--remote-debugging-port={PORT}", f"--user-data-dir={PROFILE}",
-                "--no-first-run", "--no-default-browser-check", "--start-maximized", URL])
+                "--no-first-run", "--no-default-browser-check", "--start-maximized", *NO_THROTTLE, URL])
         for _ in range(60):
             if _cdp_up():
                 break
             time.sleep(0.5)
         else:
             raise RuntimeError("เปิด Chrome ไม่ขึ้น")
-    from playwright.sync_api import sync_playwright
-    if _pw is None:
-        _pw = sync_playwright().start()
-    _browser = _pw.chromium.connect_over_cdp(f"http://127.0.0.1:{PORT}")
-    ctx = _browser.contexts[0]
-    try:
-        n = restore_cookies(ctx)
-        if n:
-            print(f"cookies: restored {n} from backup", flush=True)
-    except Exception as e:
-        print("cookies: restore failed:", e, flush=True)
-    return ctx
 
 
 # Login backup. Chrome sometimes starts without its cookie file (e.g. the old Chrome still held the lock after a
@@ -167,9 +178,10 @@ def page():
         if "meta.ai" in p.url:
             return p
     for p in pages:
-        if re.search(r"facebook\.com|accounts\.meta|auth\.meta|login", p.url):
+        # (an ordinary Facebook tab belongs to the Facebook lane; only a login page means "wait for the user")
+        if re.search(r"accounts\.meta|auth\.meta|facebook\.com/login|/login", p.url):
             raise RuntimeError("กำลังล็อกอินอยู่ในหน้าต่าง Chrome — ล็อกอินให้เสร็จจนกลับมาหน้า meta.ai ก่อน")
-    p = pages[0] if pages else ctx.new_page()
+    p = ctx.new_page()  # never take over a tab: the Facebook / Shopee lanes may be working in it right now
     p.goto(URL, wait_until="domcontentloaded")
     return p
 
@@ -273,6 +285,18 @@ def _chat_links(p):
         return set()
 
 
+def _chat_links_settled(p, tries=6):
+    """_chat_links once the sidebar has stopped loading (it fills in a few seconds after a page load)."""
+    last = _chat_links(p)
+    for _ in range(tries):
+        time.sleep(1.5)
+        now = _chat_links(p)
+        if now == last and now:
+            break
+        last = now
+    return last
+
+
 def _follow_new_chat(p, before):
     """meta.ai sometimes files the new conversation under /prompt/<id> but leaves the page on the home
     screen. If we're not in a chat and a new chat link appeared, open it so its answer can be read."""
@@ -372,6 +396,7 @@ FAST_PROMPT = """เขียนบทคลิปขายของสั้น
 ข้อมูลสินค้าจากร้าน: {details}
 {plan}
 {humor}- ห้ามบอกราคา ส่วนลด โปรโมชัน ห้ามอ้างสิ่งที่ไม่มีในข้อมูลร้าน
+- ห้ามพูดหรือใส่ป้ายตัวเลขที่เกินจริงชัดเจนจากชื่อสินค้า เช่น ไฟโซล่าหลายแสนหรือหลายล้านวัตต์ (ร้านมักเขียนเว่อร์) ให้ข้ามตัวเลขนั้น
 - คำพูด (ก่อน ||) เขียนตัวเลขและคำอังกฤษเป็นคำอ่านภาษาไทย ห้ามมีคำว่า POV
 - ป้ายบนจอ (หลัง ||) = คำสั้นที่สุดของฉากนั้น ไม่เกิน 14 ตัวอักษร ตัวเลขในป้ายต้องเป็นเลขอารบิก เช่น 40+ ครั้ง / ★ 4.9 / 6 สี
 ตอบตามรูปแบบนี้เท่านั้น ไม่ต้องมีคำอธิบายอื่น:
@@ -444,7 +469,7 @@ FAST_PLANS = {
 5. คะแนนรีวิว/ยอดขายจากข้อมูลร้าน ถ้ามี
 6. """ + _CLOSE + """
 ภาพ: ยกมือห้ามแบบขำๆ สินค้าอยู่ข้างตัว / ชี้รายละเอียดสินค้า / ยกนิ้วโป้งข้างสินค้า""",
-    "character": """โครงเรื่อง แบบสินค้ามีชีวิต พูดแทนตัวเอง (ยาวรวมประมาณ 15-20 วินาที 7-8 ฉาก ฉากละ 1-3 วินาที) ห้ามขึ้นต้นด้วย "เคยเป็นไหม" ห้ามใช้คำว่า พอเลย และห้ามนับเป็น 3 เหตุผล:
+    "talking": """โครงเรื่อง แบบสินค้ามีชีวิต พูดแทนตัวเอง (ยาวรวมประมาณ 15-20 วินาที 7-8 ฉาก ฉากละ 1-3 วินาที) ห้ามขึ้นต้นด้วย "เคยเป็นไหม" ห้ามใช้คำว่า พอเลย และห้ามนับเป็น 3 เหตุผล:
 1. เปิดด้วยสินค้าพูดเองเป็นคำว่า ผม เช่น สวัสดีครับ ผมคือทิชชู่ที่บ้านนี้ขาดไม่ได้
 2. แนะนำตัว: ประเภท + แบรนด์
 3. เล่าหน้าที่ประจำวันของตัวเองแบบตลก 3 ฉาก ฉากละ 1 จุดขายจากข้อมูลร้าน
@@ -472,9 +497,65 @@ FAST_PLANS = {
 5. """ + _CLOSE + """
 ภาพ: ยืนในครัว ชูสินค้า / วางสินค้าข้างจานอาหารง่ายๆ บนโต๊ะ / ผายมือโชว์โต๊ะอาหารพร้อมสินค้า""",
 }
+# Makeover reels (docs/reel-styles-makeover.md, from 3 "before → after" reels, 5 Dec 2026): the pictures tell the
+# story, so fewer words; each plan comes with its own shot list (SHOT_BLOCKS) instead of the 3 hands-only shots.
+FAST_PLANS["makeover"] = """โครงเรื่อง แบบ "แปลงร่างพื้นที่" ก่อน-หลัง (ยาวรวมประมาณ 15-20 วินาที 7-8 ฉาก ฉากละ 1-3 วินาที):
+1. เปิดด้วยพื้นที่ที่สภาพแย่ที่สุด พูดสั้นๆ ว่าจะเปลี่ยนมุมนี้ เช่น มุมนี้รกมาสามปี วันนี้จัดการ ห้ามขึ้นต้นด้วย "เคยเป็นไหม" และห้ามใช้คำว่า พอเลย
+2. ขั้นเคลียร์พื้นที่ สั้นๆ
+3. หยิบสินค้ามา บอกชื่อสินค้าสั้นๆ (ประเภท + แบรนด์)
+4-5. ติดตั้งหรือใช้สินค้า ฉากละ 1 จุดขาย เอาจากข้อมูลร้านเท่านั้น (เช่น ติดตั้งเองได้ ทนแดดทนฝน)
+6. เผยผลลัพธ์ ตื่นเต้นแบบเบาๆ เช่น จากมุมรก เป็นมุมนี้!
+7. ความน่าเชื่อถือ ใช้คะแนนรีวิว/ยอดขายจากข้อมูลร้าน ถ้าไม่มีให้ข้าม
+8. """ + _CLOSE
+FAST_PLANS["character"] = """โครงเรื่อง แบบ "ตัวละครสะดุดตา + แปลงร่างพื้นที่" (ยาวรวมประมาณ 15-20 วินาที 7-8 ฉาก ฉากละ 1-3 วินาที):
+1. ประโยคเปิดขำๆ ที่ตรงกับภาพแปลกตา เช่น สวนนี้รกจนผียังอยู่ไม่ไหว ห้ามขึ้นต้นด้วย "เคยเป็นไหม" และห้ามใช้คำว่า พอเลย
+2. ตัวละครลงมือเคลียร์ พูดสั้นๆ แบบมีมุก
+3. ชื่อสินค้าสั้นๆ (ประเภท + แบรนด์)
+4-5. จุดขายทีละข้อระหว่างติดตั้ง เอาจากข้อมูลร้านเท่านั้น
+6. ผลลัพธ์ + มุกปิด เช่น ผีย้ายบ้านไปแล้ว
+7. ความน่าเชื่อถือ ใช้คะแนนรีวิว/ยอดขายจากข้อมูลร้าน ถ้าไม่มีให้ข้าม
+8. """ + _CLOSE
+FAST_PLANS["timelapse"] = """โครงเรื่อง แบบ "ไทม์แลปส์จากว่างเปล่า" ภาพเดียวต่อเนื่อง ไม่มีคนในภาพ (รวมประมาณ 10-12 วินาที 4-5 ฉาก):
+1. เปิดด้วยพื้นที่ว่างเปล่า พูดสั้นๆ เช่น มุมโล่งๆ แบบนี้ ดูว่าจะกลายเป็นอะไร ห้ามขึ้นต้นด้วย "เคยเป็นไหม" และห้ามใช้คำว่า พอเลย
+2. ชื่อสินค้าสั้นๆ (ประเภท + แบรนด์) ตอนที่สินค้าปรากฏ
+3. จุดขาย 1-2 ข้อ เอาจากข้อมูลร้านเท่านั้น
+4. ผลลัพธ์ตอนค่ำ/ตอนเปิดไฟ + คะแนนรีวิว/ยอดขายจากข้อมูลร้าน ถ้ามี
+5. """ + _CLOSE + _CLOSE
+SHOT_BLOCKS = {
+    "makeover": """(5 English prompts, one per line, for a vertical 9:16 before-after makeover of ONE outdoor or indoor spot where this exact product belongs. Shot 1, 3 and 5 use the SAME fixed wide camera angle of the same spot: shot 1 = messy and neglected, shot 3 = cleared and half done, shot 5 = finished, spotless and clearly transformed with the product installed, so the before-after difference is obvious. Shot 2 = close-up of gloved hands clearing the mess. Shot 4 = close-up of gloved hands installing or placing this exact product. Same Thai worker in the same plain work clothes in every shot, realistic daylight, timelapse feel, no text.)""",
+    "character": """(5 English prompts, one per line, vertical 9:16, featuring the SAME memorable Thai character: the presenter described below, exactly as in the attached presenter photo, in every shot (if no presenter is described: an elderly Thai grandmother in a mustard-yellow head wrap, bead necklaces, red patterned blouse and striped tube skirt), wearing white cotton gloves while working making over one neglected spot where this exact product belongs. Shot 1 = funny eye-catching opening in the messy spot: harmless cartoonish shapes made of dry leaves and twigs crumble away as she sweeps, she looks calmly at the camera. Shot 2 = close-up of her gloved hands clearing weeds and trash. Shot 3 = same wide angle as shot 1, half done. Shot 4 = close-up of her gloved hands installing or placing this exact product. Shot 5 = same wide angle, now spotless, tidy and clearly transformed (swept clean ground, neat plants, the product in place), she smiles proudly at the camera. Realistic, warm daylight, no text.)""",
+    "timelapse": """(1 English prompt for ONE continuous 10-second vertical 9:16 timelapse video from ONE locked-off camera that never moves, of one empty room or outdoor corner where this exact product belongs, no people. In this single continuous shot the same place changes over time: it starts completely empty and plain in daylight, then this exact product appears and is installed in its spot, then the sky darkens to dusk and the product's lights (or the space's warm lights) switch on, ending on the finished space at night with the product clearly visible as the hero. Same location, same framing from the first frame to the last. Photorealistic, smooth timelapse, no text.)""",
+}
+FAST_PLANS["oneshot"] = """โครงเรื่อง แบบ "ช็อตเดียว 10 วินาที" พากย์แบบให้ข้อมูล ไม่ตะโกนขาย (2-3 ฉาก รวมประมาณ 10 วินาที):
+1. ชื่อสินค้าแบบบอกว่าคืออะไร ใช้ทำอะไร เช่น จัดกระบะไผ่เทียมเรียงแนวในสวน ห้ามขึ้นต้นด้วย "เคยเป็นไหม" และห้ามใช้คำว่า พอเลย
+2. ข้อมูลที่ช่วยตัดสินใจ 1 ข้อจากข้อมูลร้านเท่านั้น เช่น ขนาดให้เลือก / วัสดุ / วิธีติดตั้ง
+3. ปิดสั้นๆ แบบแนะนำ เช่น เช็คขนาดก่อนสั่ง กดตะกร้าใต้คลิปได้เลย (ป้าย: ตะกร้าใต้คลิป) ห้ามพูดว่าตะกร้าเหลือง"""
+SHOT_BLOCKS["oneshot"] = """(1 English prompt for ONE continuous 10-second vertical 9:16 handheld smartphone shot: a real Thai person (or two installers) carrying, placing or installing this exact product in a real Thai home or garden, then stepping back so the whole product is visible at its real size next to the person, ending on the product working or fully in place. Natural daylight, authentic UGC look, no text.)"""
+SHOT_COUNT = {"makeover": 5, "character": 5, "timelapse": 1, "oneshot": 1}  # timelapse: one shot keeps one place
+ANGLE_SECONDS = {"oneshot": 10, "timelapse": 12}  # the script length these story types need, whatever the clip style says
+# Story types any clip style can use (home page picker). Classic styles keep their own script for the first three.
+STORY_TYPES = [
+    {"key": "problem", "label": "ปัญหา → ทางแก้"},
+    {"key": "story", "label": "เล่าเป็นเรื่อง"},
+    {"key": "top3", "label": "3 เหตุผล"},
+    {"key": "news", "label": "ข่าวด่วน"},
+    {"key": "quiz", "label": "ทายคำถาม"},
+    {"key": "trailer", "label": "ล้อตัวอย่างหนัง"},
+    {"key": "who", "label": "เหมาะกับใคร"},
+    {"key": "talking", "label": "สินค้าพูดเอง"},
+    {"key": "qa", "label": "ถาม-ตอบ"},
+    {"key": "tour", "label": "พาทัวร์สินค้า"},
+    {"key": "ideas", "label": "ไอเดียใช้"},
+    {"key": "makeover", "label": "แปลงร่างพื้นที่ ก่อน-หลัง (5 ช็อต)"},
+    {"key": "character", "label": "ตัวละครยาย + แปลงร่าง (5 ช็อต)"},
+    {"key": "timelapse", "label": "ไทม์แลปส์จากที่ว่าง (ช็อตเดียว)"},
+    {"key": "oneshot", "label": "ช็อตเดียว 10 วิ จัดวาง/ติดตั้ง"},
+]
 ANGLES = ["problem", "story", "top3"]  # angle k of a product → FAST_PLANS key; classic scripts use ANGLE_HOOKS
-ANGLE_HOOKS = {"problem": "question", "story": "pov", "top3": "shock", "news": "shock", "quiz": "question", "trailer": "shock",
-               "who": "stop", "character": "shock", "qa": "question", "tour": "shock", "ideas": "pov"}
+ANGLE_HOOKS = {"problem": "question", "story": "pov", "top3": "shock",
+               "news": "shock", "quiz": "question", "trailer": "shock", "who": "stop", "talking": "shock",
+               "qa": "question", "tour": "shock", "ideas": "pov",
+               "makeover": "shock", "character": "shock", "timelapse": "shock", "oneshot": "problem"}
 
 
 # Product lock: a plain description of the product as the attached photo shows it, added to every shot prompt so
@@ -505,6 +586,9 @@ def write_script(product, details, seconds=30, tone="สนุก เป็น�
                   .replace("Each shows the SAME person's hands, realistic, no text, no faces.",
                            "Each shows the SAME presenter on camera with face visible, using the product, realistic, no text.")
                   .replace("No text, no faces.", "No text."))
+    if story == "fast" and angle in SHOT_BLOCKS:  # makeover reels: their own shot list, people/faces allowed
+        tpl = re.sub(r"PROMPT_START\n.*?\nPROMPT_END", lambda m: "PROMPT_START\n" + SHOT_BLOCKS[angle] + "\nPROMPT_END",
+                     tpl, count=1, flags=re.S)
     hk = HOOKS.get(hook, HOOKS["question"])
     plan = FAST_PLANS.get(angle, FAST_PLANS["problem"]).replace("{hook}", hk)
     send(p, tpl.format(product=product, details=details or "-", seconds=seconds, lines=lines, tone=tone,
@@ -546,6 +630,7 @@ VERIFY_PROMPT = """ตรวจบทพากย์คลิปขายขอ�
 กติกา (ใช้กับพาดหัว บทพากย์ และแคปชัน):
 - ทุกตัวเลข ขนาด วัสดุ สรรพคุณ ต้องมีอยู่ในข้อมูลสินค้า ถ้าไม่มีให้แก้ให้ตรงหรือลบประโยคนั้น
 - ห้ามพูดราคา โปรโมชัน ส่วนลด
+- ลบตัวเลขที่เกินจริงชัดเจนจากชื่อสินค้า เช่น ไฟโซล่าหลายแสนหรือหลายล้านวัตต์ (ร้านมักเขียนเว่อร์)
 - ห้ามสื่อว่าช่วยเรื่องสุขภาพ การนอน การรักษา ถ้าร้านไม่ได้เขียน
 - ห้ามมีคำว่า POV / พีโอวี ในบทพากย์
 - มุกตลกเปรียบเทียบแบบขำๆ ที่ไม่ใช่การอ้างสรรพคุณ เก็บไว้ได้
@@ -642,12 +727,34 @@ def grab_videos(out_dir, skip=()):
     return saved
 
 
-_seen_videos = set()  # md5 of every clip gen_video returned: meta.ai sometimes still shows the previous chat's video
+_SEEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobs", "seen_videos.txt")
+
+
+def _load_seen():
+    """md5 of every clip ever returned, kept on disk so a restart doesn't forget them. First run: hash the
+    meta.ai clips of the last 14 days."""
+    import glob, hashlib
+    if os.path.exists(_SEEN_FILE):
+        return set(open(_SEEN_FILE, encoding="utf-8").read().split())
+    seen = set()
+    for f in glob.glob(os.path.join(os.path.dirname(_SEEN_FILE), "*", "clips", "meta_*.mp4")):
+        if time.time() - os.path.getmtime(f) < 14 * 86400:
+            with open(f, "rb") as fh:
+                seen.add(hashlib.md5(fh.read()).hexdigest())
+    os.makedirs(os.path.dirname(_SEEN_FILE), exist_ok=True)
+    open(_SEEN_FILE, "w", encoding="utf-8").write("\n".join(sorted(seen)) + "\n")
+    return seen
+
+
+_seen_videos = None  # md5 of every clip gen_video returned: meta.ai sometimes still shows the previous chat's video
 
 
 def _fresh(got):
     """Drop downloads that are byte-for-byte a clip already used (another product's shot)."""
     import hashlib
+    global _seen_videos
+    if _seen_videos is None:
+        _seen_videos = _load_seen()
     out = []
     for g in got:
         with open(g["file"], "rb") as f:
@@ -656,6 +763,8 @@ def _fresh(got):
             os.remove(g["file"])
         else:
             _seen_videos.add(h)
+            with open(_SEEN_FILE, "a", encoding="utf-8") as fh:
+                fh.write(h + "\n")
             out.append(g)
     return out
 
@@ -664,8 +773,8 @@ def gen_video(prompt, out_dir, prefix="Animate: ", image=None, timeout=300):
     """Ask meta.ai for a video and download the new one(s) it shows."""
     p = page()
     new_chat(p)
+    chats = _chat_links_settled(p)
     before = set(_video_srcs(p))
-    chats = _chat_links(p)
     send(p, prefix + prompt, image)
     _progress("ส่งคำสั่งเจนวิดีโอแล้ว รอ meta.ai สร้าง…")
     start = time.time()
@@ -699,3 +808,113 @@ def gen_video(prompt, out_dir, prefix="Animate: ", image=None, timeout=300):
             before.update(new)  # an old video came back under a new address: keep waiting for the real one
             _progress("ได้วิดีโอเก่าซ้ำ รอวิดีโอใหม่ต่อ…")
     raise TimeoutError("ยังไม่เห็นวิดีโอใน meta.ai — ถ้าคุณกดเจนเองในหน้าต่าง Chrome แล้ว ใช้ปุ่ม 'ดึงวิดีโอจากหน้า meta.ai'")
+
+
+def _grab(p, out_dir, skip=()):
+    """grab_videos for a given tab."""
+    os.makedirs(out_dir, exist_ok=True)
+    saved = []
+    for src in dict.fromkeys(_video_srcs(p)):
+        if src in skip:
+            continue
+        out = os.path.join(out_dir, f"meta_{int(time.time() * 1000)}.mp4")
+        try:
+            _download(p, src, out)
+            if os.path.getsize(out) > 20000:
+                saved.append({"file": out, "src": src})
+            else:
+                os.remove(out)
+        except Exception as e:
+            print("skip video", src[:80], e, flush=True)
+    return saved
+
+
+def _tab_error(p):
+    tail = p.evaluate("() => document.body.innerText.slice(-3000)")
+    if re.search(r"I can.t generate|ไม่สามารถสร้าง", tail):
+        return "meta.ai ปฏิเสธการสร้างวิดีโอนี้ (I can't generate this video)"
+    if re.search(r"You reached your limit|quota limit on video", tail):
+        return "meta.ai เต็มโควตาสร้างวิดีโอของวันนี้ — รอโควตารีเซ็ตแล้วกดทำต่อ"
+    if "Something went wrong" in tail:
+        return "meta.ai error: Something went wrong"
+    if re.search(r"didn.t go through|overloaded", tail):
+        return "meta.ai ระบบเจนวิดีโอคนใช้เยอะ (overloaded) — ลองใหม่อีกสักพัก"
+    return None
+
+
+PARALLEL_SHOTS = False  # every shot of a clip in its own meta.ai chat at once; False = one after another
+
+
+def gen_videos(prompts, out_dir, prefix="Animate: ", image=None, timeout=360):
+    """All shots of one clip at once: one meta.ai tab + chat per shot, sent back to back, then wait for all.
+    Returns one downloaded clip per prompt, in prompt order. A shot that fails here (busy, error) is made again
+    the old way (gen_video, one at a time); a refusal or the daily quota stops the clip like before."""
+    if not PARALLEL_SHOTS or len(prompts) < 2:
+        return [gen_video(pr, out_dir, prefix, image, timeout)[0] for pr in prompts]
+    ctx = _context()
+    main = page()
+    tabs, state = [], []
+    try:
+        for k, pr in enumerate(prompts):
+            p = main if k == 0 else ctx.new_page()
+            if k:
+                tabs.append(p)
+            # A tab Chrome keeps in the background may never start rendering, and Playwright's evaluate has no
+            # timeout: the clip then hung for up to an hour (5 Dec 2026). Work in each tab while it is in front.
+            p.bring_to_front()
+            new_chat(p)
+            chats = _chat_links_settled(p)
+            state.append({"p": p, "before": set(_video_srcs(p)), "chats": chats, "got": None, "err": None})
+            send(p, prefix + pr, image)
+        _progress(f"ส่งคำสั่งเจนวิดีโอ {len(prompts)} ช็อตพร้อมกันแล้ว รอ meta.ai สร้าง…")
+        start = told = time.time()
+        front = 0
+        while time.time() < start + timeout and any(s["got"] is None and s["err"] is None for s in state):
+            time.sleep(4)
+            waiting = [k for k, s in enumerate(state) if s["got"] is None and s["err"] is None]
+            if time.time() - told >= 20:
+                told = time.time()
+                _progress(f"รอวิดีโอเจน {_mmss(told - start)} · เสร็จแล้ว {len(state) - len(waiting)}/{len(state)} ช็อต")
+                # a tab in the background may be slowed by Chrome: bring the waiting ones forward in turn
+                try:
+                    state[waiting[front % len(waiting)]]["p"].bring_to_front()
+                except Exception:
+                    pass
+                front += 1
+            for k in waiting:
+                s = state[k]
+                p = s["p"]
+                try:
+                    if len(waiting) > 1:
+                        p.bring_to_front()
+                    _follow_new_chat(p, s["chats"])
+                    new = [x for x in _video_srcs(p) if x not in s["before"]]
+                    if not new:
+                        s["err"] = _tab_error(p)
+                        continue
+                    time.sleep(6)  # let all variants appear
+                    got = _fresh(_grab(p, out_dir, skip=s["before"]))
+                    if got:
+                        s["got"] = got[0]
+                        _progress(f"ช็อต {k + 1} มาแล้ว ({_mmss(time.time() - start)})")
+                    else:
+                        s["before"].update(new)  # an old video under a new address: keep waiting
+                except Exception as e:
+                    s["err"] = f"meta.ai error: {e}"
+    finally:
+        for p in tabs:
+            try:
+                p.close()
+            except Exception:
+                pass
+    out = []
+    for k, s in enumerate(state):
+        if s["got"]:
+            out.append(s["got"])
+            continue
+        e = s["err"] or "ยังไม่เห็นวิดีโอใน meta.ai"
+        if "ปฏิเสธ" in e or "โควตา" in e:
+            raise RuntimeError(e)
+        _progress(f"ช็อต {k + 1} ไม่มา ({e}) — เจนใหม่ทีละช็อต")
+        out.append(gen_video(prompts[k], out_dir, prefix, image, timeout)[0])
+    return out

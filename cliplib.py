@@ -63,3 +63,48 @@ def clips():
                 "orders": sum((st.get(x["id"]) or {}).get("orders") or 0 for x in live[-1:]) if live else 0,
             })
     return out
+
+
+def prompts(bid, idx):
+    """Ready-to-copy prompts for one clip: orders to give Claude for a clip like this one, and the meta.ai
+    footage prompt / product look that this clip was actually made with."""
+    import ast
+    b = auto.load(bid)
+    it = b["items"][int(idx)]
+    st = b.get("settings") or {}
+    if isinstance(st, str):
+        try:
+            st = ast.literal_eval(st)
+        except Exception:
+            st = {}
+    sc = {}
+    if it.get("job"):
+        try:
+            sc = json.load(open(os.path.join(auto.HERE, "jobs", it["job"], "script.json"), encoding="utf-8"))
+        except Exception:
+            sc = {}
+    label, _ = _style(st)
+    page = library.get("page", int(st["page_id"])) if str(st.get("page_id") or "").isdigit() else None
+    pname = (page or {}).get("name") or ""
+    key = st.get("style") or ""
+    link = it.get("affiliate") or it.get("product_url") or it.get("url") or ""
+    sec = st.get("seconds")
+    style_txt = f"แนว {key} ({label})" if key else f"แบบ {label}"
+    to_page = f" แล้วตั้งเวลาลงเพจ {pname}" if pname else " แล้วตั้งเวลาลงเพจที่เหมาะ"
+    out = {
+        "style": key, "label": label, "page": pname,
+        "claude": [
+            {"title": "ทำคลิปแบบนี้กับสินค้าเดียวกัน",
+             "text": f"ทำคลิป{style_txt} จากสินค้านี้ {link}" + (f" ยาวประมาณ {sec} วิ" if sec else "")
+                     + f" โทน{st.get('tone') or 'เป็นกันเอง'} เช็กคลิปให้ก่อน{to_page}"},
+            {"title": "ทำแนวนี้กับสินค้าอื่นในคลัง",
+             "text": f"ทำคลิป{style_txt} อีก 3 คลิป เลือกสินค้าในคลังที่เข้ากับแนวนี้ (รีวิวเยอะ ยังไม่เคยทำ) "
+                     f"เช็กทุกคลิป{to_page}"},
+        ],
+        "meta": sc.get("prompt") or "",
+        "look": sc.get("look") or "",
+        "hook": sc.get("hook") or it.get("hook") or "",
+        "vstyle": st.get("vstyle") or "",
+        "voice_style": st.get("voice_style") or "",
+    }
+    return out

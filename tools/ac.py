@@ -105,7 +105,10 @@ def cmd_check(a):
     bid = a[0]
     b = auto.load(bid)
     m = pipeline._whisper_model()
+    only = {int(x) for x in a[1:]}  # optional: check just these item numbers
     for i, it in enumerate(b["items"]):
+        if only and i not in only:
+            continue
         if it.get("status") != "เสร็จ":
             print(f"[{i}] {it.get('status')} {it.get('error') or ''}")
             continue

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ยอดวิว SORADADAUTO</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Kanit:wght@500;700&display=swap">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<style>
+/* Views dashboard: totals, views gained per day, one card per page, then a sortable table of every live reel */
+:root {
+  --bg: #f4f3ef; --surface: #ffffff; --ink: #1d2027; --muted: #646a76; --line: #e2dfd7;
+  --accent: #e0592a; --accent-soft: #fde9df; --ok: #2c7a52; --chip: #efede7;
+  --display: "Kanit", "Leelawadee UI", sans-serif; --body: "IBM Plex Sans Thai", "Leelawadee UI", sans-serif;
+}
+[data-theme=dark] { color-scheme: dark;
+  --bg: #131519; --surface: #1d2027; --ink: #eceef2; --muted: #a2a8b4; --line: #30343e;
+  --accent: #f2834f; --accent-soft: #3a2418; --ok: #6fcf9f; --chip: #262a33; color-scheme: dark }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.bar { max-width: 1280px; margin: 0 auto; padding: 14px 16px 12px; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+.bar a { color: inherit; opacity: .7; text-decoration: none; font-size: 14px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 26px; margin: 0; }
+h2 { font-family: var(--display); font-weight: 500; font-size: 18px; margin: 26px 0 10px; }
+.upd { color: var(--muted); font-size: 13px; margin-left: auto; display: flex; gap: 10px; align-items: center; }
+button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 16px 60px; }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; display: grid; min-width: 130px; }
+.stat b { font-family: var(--display); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat span { color: var(--muted); font-size: 13px; }
+.stat.money b { color: var(--ok); }
+.up { color: var(--ok); }
+.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 14px 8px; }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 150px; }
+.bars div { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; position: relative; }
+.bars div:hover { opacity: .8; }
+.days { display: flex; gap: 4px; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.days span { flex: 1; text-align: center; overflow: hidden; white-space: nowrap; }
+.note { color: var(--muted); font-size: 13px; }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.page { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+.page[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.page h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.page dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 14px; }
+.page dt { color: var(--muted); } .page dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+select, input[type=search] { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 10px; }
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 13px; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th[aria-sort]::after { content: " ▾"; }
+td img { width: 36px; height: 64px; object-fit: cover; border-radius: 6px; display: block; background: var(--chip); }
+td.name { white-space: normal; min-width: 180px; max-width: 320px; }
+td.name small { color: var(--muted); display: block; }
+tr:last-child td { border-bottom: 0; }
+svg.sp { display: block; }
+a.fb { color: var(--accent); text-decoration: none; }
+.none { color: var(--muted); }
+.api { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 14px; }
+.api summary { cursor: pointer; font-weight: 600; }
+.api a { color: var(--accent); }
+.apipages { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.apipages span { background: var(--chip); border-radius: 999px; padding: 2px 12px; font-size: 13px; }
+.apipages .on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.apipages .bad { background: var(--accent-soft); color: var(--accent); }
+#apiform { display: flex; gap: 8px; flex-wrap: wrap; }
+#apiform input { flex: 1 1 260px; font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <a href="/">← หน้าแรก</a><h1>ยอดวิว</h1><a href="/clips">📚 คลังคลิป</a><a href="/stock">📦 คลังสินค้า</a>
+  <div class="upd"><span id="upd"></span><button id="refresh">อัปเดตตอนนี้</button><button id="themebtn" onclick="themeToggle()" title="สลับโหมดกลางวัน / กลางคืน" style="margin-left:8px">🌙</button></div>
+</div></header>
+<main>
+  <div class="stats" id="stats"></div>
+  <details class="api" id="api"><summary id="apisum">เชื่อมต่อ Facebook API</summary>
+    <p class="note">ดึงยอดวิวตรงจาก Facebook ในไม่กี่วินาที อัปเดตทุกชั่วโมง ไม่ต้องเปิดเบราว์เซอร์ วิธีขอ token ทีละขั้น: <a href="/docs/facebook-api" target="_blank">คู่มือ</a>
+      · token เก็บไว้ในเครื่องนี้เท่านั้น</p>
+    <div id="apipages" class="apipages"></div>
+    <form id="apiform"><input type="password" id="tok" placeholder="วาง token ที่ขยายอายุแล้ว (ขึ้นต้น EAA…)" autocomplete="off">
+      <button type="submit">เชื่อมต่อ</button><button type="button" id="apioff">ยกเลิกการเชื่อมต่อ</button></form>
+    <div class="note" id="apimsg"></div>
+  </details>
+  <h2>วิวที่เพิ่มขึ้นต่อวัน</h2>
+  <div class="chart"><div class="bars" id="bars"></div><div class="days" id="days"></div>
+    <div class="note" id="chartnote"></div></div>
+  <h2>แยกตามเพจ</h2>
+  <div class="pages" id="pages"></div>
+  <h2>ทุกคลิปที่ขึ้นแล้ว</h2>
+  <div class="tools">
+    <input type="search" id="q" placeholder="ค้นชื่อสินค้า">
+    <select id="show"><option value="">ทุกคลิป</option><option value="counted">มีตัวเลขแล้ว</option><option value="missing">ยังไม่มีตัวเลข</option></select>
+    <span class="note" id="tcount"></span>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th data-k="name">คลิป</th><th data-k="page">เพจ</th><th data-k="published">ลงเมื่อ</th>
+      <th class="num" data-k="views" aria-sort="descending">วิว</th><th class="num" data-k="gain24">+24 ชม.</th>
+      <th data-k="spark">แนวโน้ม</th><th class="num" data-k="avg_watch" title="เวลาดูเฉลี่ยต่อครั้ง (จาก Facebook API)">ดูเฉลี่ย</th><th class="num" data-k="hold" title="สัดส่วนคนที่ยังดูอยู่ถึงวินาทีสุดท้าย (จาก Facebook API)">ดูจนจบ</th><th class="num" data-k="viewers">คนดู</th><th class="num" data-k="interactions">กด/เมนต์/แชร์</th>
+      <th class="num" data-k="orders">ขายได้</th><th></th></tr></thead>
+    <tbody id="rows"></tbody></table></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const n = v => v == null ? '<span class="none">–</span>' : Number(v).toLocaleString();
+const when = w => { if (!w) return ''; const [d, t] = w.split(' '); const [, m, dd] = d.split('-'); return `${+dd}/${+m}${t ? ' ' + t : ''}`; };
+let D = null, PAGE = null, SORT = 'views', DIR = -1;
+
+function spark(v) {
+  if (!v || v.length < 2) return '<span class="none">–</span>';
+  const w = 70, h = 22, max = Math.max(...v), min = Math.min(...v), r = max - min || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * w).toFixed(1)},${(h - 2 - (x - min) / r * (h - 4)).toFixed(1)}`).join(' ');
+  return `<svg class="sp" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>`;
+}
+
+function draw() {
+  const R = D.reels, counted = R.filter(r => r.views != null);
+  const sum = k => counted.reduce((t, r) => t + (r[k] || 0), 0);
+  const g24 = R.reduce((t, r) => t + (r.gain24 || 0), 0), s = D.shopee || {};
+  $('stats').innerHTML = `
+    <div class="stat"><b>${sum('views').toLocaleString()}</b><span>วิวรวม (${counted.length} จาก ${R.length} คลิป)</span></div>
+    <div class="stat"><b class="up">+${g24.toLocaleString()}</b><span>วิวเพิ่มใน 24 ชม.</span></div>
+    <div class="stat"><b>${counted.length ? Math.round(sum('views') / counted.length).toLocaleString() : '–'}</b><span>วิวเฉลี่ยต่อคลิป</span></div>
+    <div class="stat"><b>${sum('interactions').toLocaleString()}</b><span>กดถูกใจ/คอมเมนต์/แชร์</span></div>
+    ${(() => { const w = R.filter(r => r.avg_watch).map(r => r.avg_watch).sort((a, b) => a - b); return w.length ? `<div class="stat"><b>${w[Math.floor(w.length / 2)].toFixed(1)} วิ</b><span>เวลาดูต่อครั้ง (ค่ากลาง ${w.length} คลิป)</span></div>` : ''; })()}
+    <div class="stat"><b>${s.clicks ?? '–'}</b><span>คลิกลิงก์ Shopee</span></div>
+    <div class="stat money"><b>${s.pending != null ? '฿' + s.pending.toFixed(2) : '–'}</b><span>ค่าคอมรอรับ · ${s.orders ?? 0} คำสั่งซื้อ</span></div>`;
+  const days = D.daily, max = Math.max(1, ...days.map(d => d.views));
+  $('bars').innerHTML = days.map(d => `<div style="height:${(d.views / max * 100).toFixed(1)}%" title="${when(d.day)}: +${d.views.toLocaleString()} วิว"></div>`).join('');
+  $('days').innerHTML = days.map(d => `<span>${when(d.day)}</span>`).join('');
+  $('chartnote').textContent = days.length < 2 ? 'กราฟจะเริ่มเห็นหลังอัปเดตสถิติไปสัก 2 วัน (ระบบเก็บประวัติทุกครั้งที่อัปเดต)' : 'ชี้ที่แท่งเพื่อดูตัวเลข';
+  $('pages').innerHTML = D.pages.map(p => `<div class="page" tabindex="0" data-p="${p.page_id}" aria-pressed="${PAGE === p.page_id}">
+    <h3>${esc(p.page)}</h3><dl><dt>วิวรวม</dt><dd>${p.views.toLocaleString()}</dd><dt>+24 ชม.</dt><dd class="up">+${p.gain24.toLocaleString()}</dd>
+    <dt>คลิปที่ขึ้นแล้ว</dt><dd>${p.reels}${p.counted < p.reels ? ` (มีตัวเลข ${p.counted})` : ''}</dd>
+    <dt>เฉลี่ย/คลิป</dt><dd>${p.counted ? Math.round(p.views / p.counted).toLocaleString() : '–'}</dd></dl></div>`).join('');
+  table();
+}
+
+function table() {
+  const q = $('q').value.trim().toLowerCase(), show = $('show').value;
+  let list = D.reels.filter(r => (PAGE == null || r.page_id === PAGE) && (!q || (r.name + ' ' + r.title).toLowerCase().includes(q))
+    && (!show || (show === 'counted') === (r.views != null)));
+  const val = r => SORT === 'spark' ? (r.gain24 ?? -1) : r[SORT];
+  list.sort((a, b) => { const x = val(a), y = val(b);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'string' ? x.localeCompare(y, 'th') : x - y) * DIR; });
+  $('tcount').textContent = `${list.length} คลิป`;
+  $('rows').innerHTML = list.map(r => `<tr>
+    <td>${r.cover ? `<img loading="lazy" src="${esc(r.cover)}" alt="">` : ''}</td>
+    <td class="name">${esc(r.name)}<small>${esc(r.title.slice(0, 60))}</small></td>
+    <td>${esc(r.page)}</td><td>${when(r.published)}</td>
+    <td class="num"><b>${n(r.views)}</b></td><td class="num">${r.gain24 ? `<span class="up">+${r.gain24.toLocaleString()}</span>` : n(r.gain24)}</td>
+    <td>${spark(r.spark)}</td><td class="num">${r.avg_watch != null ? r.avg_watch + ' วิ' : n(null)}</td>
+    <td class="num">${r.hold != null ? r.hold + '%' : n(null)}</td><td class="num">${n(r.viewers)}</td><td class="num">${n(r.interactions)}</td>
+    <td class="num">${r.orders ? `<b class="up">${r.orders}</b>` : ''}</td>
+    <td>${r.fb_url ? `<a class="fb" href="${esc(r.fb_url)}" target="_blank" rel="noopener">เปิดรีล</a>` : ''}</td></tr>`).join('');
+}
+
+document.querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+  const k = th.dataset.k; DIR = SORT === k ? -DIR : (['name', 'page'].includes(k) ? 1 : -1); SORT = k;
+  document.querySelectorAll('th').forEach(x => x.removeAttribute('aria-sort'));
+  th.setAttribute('aria-sort', DIR < 0 ? 'descending' : 'ascending'); table();
+});
+$('pages').onclick = e => { const c = e.target.closest('.page'); if (!c) return; const p = +c.dataset.p; PAGE = PAGE === p ? null : p; draw(); };
+$('q').oninput = table; $('show').onchange = table;
+
+function upd() {
+  const t = D.updated ? new Date(D.updated * 1000).toLocaleString('th-TH', {dateStyle: 'short', timeStyle: 'short'}) : '';
+  $('upd').textContent = D.refreshing.length ? 'กำลังอ่านตัวเลขจาก Facebook / Shopee…' : (t ? 'อัปเดตล่าสุด ' + t + ' · อัปเดตเองทุก 3 ชม.' : 'ยังไม่เคยอัปเดต');
+  $('refresh').disabled = D.refreshing.length > 0;
+}
+function api() {
+  const A = D.api || [], on = A.filter(p => p.connected), ago = t => t ? new Date(t * 1000).toLocaleString('th-TH', {timeStyle: 'short', dateStyle: 'short'}) : '';
+  $('apisum').textContent = on.length ? `Facebook API: เชื่อมแล้ว ${on.length}/${A.length} เพจ` : 'เชื่อมต่อ Facebook API (ไวกว่า แม่นกว่า) — ยังไม่ได้เชื่อม';
+  $('apipages').innerHTML = A.map(p => `<span class="${p.error ? 'bad' : p.connected ? 'on' : ''}" title="${esc(p.error || '')}">${esc(p.page)}: ${
+    p.error ? 'ผิดพลาด' : p.connected ? (p.last_ok ? 'อ่านล่าสุด ' + ago(p.last_ok) : 'เชื่อมแล้ว') : 'ใช้เบราว์เซอร์'}</span>`).join('');
+  $('apioff').hidden = !on.length;
+  if (!on.length && !$('api').dataset.seen) { $('api').open = true; $('api').dataset.seen = 1; }
+}
+$('apiform').onsubmit = e => {
+  e.preventDefault(); $('apimsg').textContent = 'กำลังเชื่อมต่อ…';
+  fetch('/api/fbapi/connect', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: $('tok').value})})
+    .then(r => r.json()).then(r => { $('tok').value = '';
+      $('apimsg').textContent = r.error ? 'เชื่อมไม่ได้: ' + r.error
+        : `เชื่อมแล้ว: ${r.linked.join(', ') || '-'}${r.missing.length ? ' · ยังไม่เจอเพจ: ' + r.missing.join(', ') + ' (ตอนขอ token ติ๊กเพจนี้ด้วย)' : ''} — กำลังดึงยอดวิว`;
+      setTimeout(load, 3000); });
+};
+$('apioff').onclick = () => fetch('/api/fbapi/disconnect', {method: 'POST'}).then(load);
+
+function load() {
+  return fetch('/api/views').then(r => r.json()).then(d => { const was = D && D.refreshing.length; D = d; draw(); upd(); api();
+    if (d.refreshing.length || was) setTimeout(load, 20000); });
+}
+$('refresh').onclick = () => fetch('/api/stats/refresh', {method: 'POST'}).then(() => { $('refresh').disabled = true; setTimeout(load, 1500); });
+load().catch(() => { $('stats').textContent = 'โหลดไม่ได้ — เปิด SORADADAUTO (start.bat) ก่อน'; });
+</script>
+<script src="/activity.js"></script>
+<script>
+function themeSync(){ const d = document.documentElement.dataset.theme === 'dark'; const b = document.getElementById('themebtn'); if (b) b.textContent = d ? '☀️' : '🌙'; }
+function themeToggle(){ const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('theme', t); } catch (e) {} themeSync(); }
+themeSync();
+</script>
+</body>
+</html>

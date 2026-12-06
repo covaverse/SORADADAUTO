@@ -22,10 +22,17 @@ def _dump(p, name):
         p.screenshot(path=os.path.join(DBG, f"ai_{name}.png"))
     except Exception:
         pass
-    info = p.evaluate("""() => [...document.querySelectorAll('button,[role=button],[role=option],[role=menuitem],[contenteditable],textarea,input,audio')]
+    try:
+        info = _controls(p)
+    except Exception:  # page still navigating (AI Studio redirects after load): a debug dump must not fail the voice
+        return
+    open(os.path.join(DBG, f"ai_{name}.txt"), "w", encoding="utf-8").write("\n".join(info))
+
+
+def _controls(p):
+    return p.evaluate("""() => [...document.querySelectorAll('button,[role=button],[role=option],[role=menuitem],[contenteditable],textarea,input,audio')]
         .filter(e => e.offsetParent || e.tagName === 'AUDIO').map(e => [e.tagName, e.getAttribute('role')||'', e.getAttribute('aria-label')||'',
         (e.innerText||e.value||'').trim().replace(/\\s+/g,' ').slice(0,50), e.getAttribute('contenteditable')||''].join(' | '))""")
-    open(os.path.join(DBG, f"ai_{name}.txt"), "w", encoding="utf-8").write("\n".join(info))
 
 
 def _wait(fn, timeout, what):
@@ -44,11 +51,16 @@ def tts(text, voice, out_wav, style="", log=print):
     """Speak `text` with prebuilt voice `voice` (e.g. "Puck") and save a wav to out_wav. Raises on failure
     (a screenshot + control list of the failing screen goes to jobs/fbtest/ai_fail.*)."""
     p = _tab()
-    try:
-        return _tts(p, text, voice, out_wav, style, log)
-    except Exception:
-        _dump(p, "fail")
-        raise
+    for attempt in range(2):
+        try:
+            return _tts(p, text, voice, out_wav, style, log)
+        except Exception as e:
+            _dump(p, "fail")
+            # "Execution context was destroyed": the page navigated under us (5 Dec 2026) - start over once
+            if attempt or "context was destroyed" not in str(e):
+                raise
+            log("AI Studio: หน้าเว็บโหลดใหม่กลางทาง ลองอีกครั้ง")
+            time.sleep(5)
 
 
 def _tts(p, text, voice, out_wav, style, log):
@@ -91,14 +103,25 @@ def _tts(p, text, voice, out_wav, style, log):
     log("AI Studio: กด Run แล้ว รอเสียง")
     audio = p.locator("audio")
     _wait(lambda: audio.count() > 0 and (audio.last.get_attribute("src") or ""), 240, "ไฟล์เสียง")
+    # The page now streams: the player and Download appear while the voice is still being made (a "Stop" button
+    # shows), and downloading then saved an empty file (5 Dec 2026). Wait for the run to finish first.
+    stop = p.locator("button:has-text('Stop') >> visible=true")
+    _wait(lambda: stop.count() == 0, 300, "เสียงเจนเสร็จ")
+    time.sleep(2)
     _dump(p, "4_done")
     dl_btn = p.locator("[role=button][aria-label='Download'] >> visible=true")
     _wait(lambda: dl_btn.count() > 0, 30, "ปุ่ม Download")
     os.makedirs(os.path.dirname(out_wav) or ".", exist_ok=True)
     tmp = out_wav + ".src"
-    with p.expect_download(timeout=60000) as dl:
-        dl_btn.last.click()
-    dl.value.save_as(tmp)
+    for attempt in range(4):
+        with p.expect_download(timeout=60000) as dl:
+            dl_btn.last.click()
+        dl.value.save_as(tmp)
+        if os.path.getsize(tmp) > 2000:
+            break
+        time.sleep(5)  # still empty: the file isn't ready yet
+    else:
+        raise RuntimeError("AI Studio: ไฟล์เสียงที่ดาวน์โหลดว่างเปล่า")
     import subprocess
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-ac", "1", "-ar", "24000", out_wav], check=True)
     os.remove(tmp)

@@ -1,6 +1,6 @@
 # Models (นายแบบ/นางแบบ: the person in the meta.ai shots) and pages (where Reels get posted).
 # Stored in catalog.db so the user can add branches/pages later without code changes.
-import os, sqlite3, subprocess, time
+import os, re, sqlite3, subprocess, time
 
 import catalog
 
@@ -129,6 +129,15 @@ def shot_text(shot, model):
     if model.get("face"):
         for s in (", no faces", " no faces", "no faces,", "No faces", "no faces"):
             shot = shot.replace(s, "")
+        # The script writer sometimes calls the presenter a woman when the model is a man (or the reverse):
+        # meta.ai then got a woman in the text with a man's photo and failed with "Something went wrong" (5 Dec 2026).
+        look = (model.get("look") or "").lower()
+        if re.search(r"\bman\b", look) and not re.search(r"\bwoman\b", look):
+            shot = re.sub(r"\b(young )?(Thai )?(woman|girl|lady|female)\b", "Thai man", shot, flags=re.I)
+            shot = re.sub(r"\b(she|her|hers|herself)\b", lambda m: {"she": "he", "her": "his", "hers": "his",
+                          "herself": "himself"}[m.group(1).lower()], shot, flags=re.I)
+        elif re.search(r"\bwoman\b", look):
+            shot = re.sub(r"\b(young )?(Thai )?(man|guy|male)\b", "Thai woman", shot, flags=re.I)
         return (shot.rstrip(" ,.") + f". The presenter appears on camera with their face clearly visible: {model['look']}."
                 " Same face, hair, outfit and accessories in every shot, natural friendly expression")
     return (shot + f". The person is always the same: {model['look']}."

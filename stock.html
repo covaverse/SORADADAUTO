@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>คลังสินค้า SORADADAUTO</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Kanit:wght@500;700&display=swap">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch(e){}</script>
+<style>
+/* Stock page: how many products are in the system and where each one stands (fetch → clip → post) */
+:root {
+  --bg: #f4f3ef; --surface: #ffffff; --ink: #1d2027; --muted: #646a76; --line: #e2dfd7; --chip: #efede7;
+  --accent: #e0592a; --ok: #2c7a52; --warn: #b26a00; --bad: #b3261e;
+  --s-fetch: #9aa0ab; --s-ready: #2f7fd1; --s-making: #8a5cd6; --s-made: #c08a1e; --s-sched: #e0592a;
+  --s-posted: #2c7a52; --s-failed: #b3261e; --s-skip: #c9c5bb;
+  --display: "Kanit", "Leelawadee UI", sans-serif; --body: "IBM Plex Sans Thai", "Leelawadee UI", sans-serif;
+}
+[data-theme=dark] { color-scheme: dark;
+  --bg: #131519; --surface: #1d2027; --ink: #eceef2; --muted: #a2a8b4; --line: #30343e; --chip: #262a33;
+  --accent: #f2834f; --ok: #6fcf9f; --warn: #f0b45a; --bad: #f2867c;
+  --s-fetch: #6d7380; --s-ready: #5aa2ec; --s-making: #a988e6; --s-made: #d9a840; --s-sched: #f2834f;
+  --s-posted: #6fcf9f; --s-failed: #f2867c; --s-skip: #474c57; color-scheme: dark }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.bar { max-width: 1280px; margin: 0 auto; padding: 14px 16px 12px; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+.bar a { color: inherit; opacity: .7; text-decoration: none; font-size: 14px; }
+.bar a:hover { opacity: 1; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 26px; margin: 0; }
+h2 { font-family: var(--display); font-weight: 500; font-size: 18px; margin: 26px 0 10px; }
+.upd { color: var(--muted); font-size: 13px; margin-left: auto; display: flex; gap: 10px; align-items: center; }
+button { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 16px 60px; }
+.hero { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.hero .total b { font-family: var(--display); font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.hero .total span { display: block; color: var(--muted); font-size: 14px; }
+.flow { flex: 1; min-width: 280px; }
+.pipe { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--chip); }
+.pipe div { height: 100%; }
+.pipe-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; display: grid; cursor: pointer; text-align: left; font: inherit; color: inherit; position: relative; }
+.stat::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 0 3px 3px 0; background: var(--c); }
+.stat b { font-family: var(--display); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat span { color: var(--muted); font-size: 13px; }
+.stat[aria-pressed="true"] { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+.fetch { margin-top: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.fetch.paused { border-color: var(--warn); }
+.fetch .log { color: var(--muted); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.fetch.on .dot { background: var(--ok); animation: pulse 1.4s infinite; } .fetch.paused .dot { background: var(--warn); }
+@keyframes pulse { 50% { opacity: .3; } }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.page { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.page h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.page dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 14px; }
+.page dt { color: var(--muted); } .page dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+select, input[type=search] { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 5px 10px; }
+input[type=search] { min-width: 220px; }
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 13px; position: sticky; top: 0; background: var(--surface); }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td img, td .noimg { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; display: block; background: var(--chip); }
+td.name { white-space: normal; min-width: 220px; max-width: 380px; }
+td.name small { color: var(--muted); display: block; }
+td.name small.err { color: var(--bad); }
+tr:last-child td { border-bottom: 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 2px 10px 2px 8px; border-radius: 999px; background: var(--chip); }
+.chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+td a { color: var(--accent); text-decoration: none; font-size: 13px; margin-right: 8px; }
+.more { display: block; margin: 12px auto 0; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+.note { color: var(--muted); font-size: 13px; }
+.name .cat{color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1>คลังสินค้า</h1>
+  <a href="/">← หน้าแรก</a><a href="/clips">📚 คลังคลิป</a><a href="/views">📈 ยอดวิว</a>
+  <div class="upd"><span id="upd"></span><button id="reload">รีเฟรช</button><button id="themebtn" onclick="themeToggle()" title="สลับโหมดกลางวัน / กลางคืน" style="margin-left:8px">🌙</button></div>
+</div></header>
+<main>
+  <section class="hero">
+    <div class="total"><b id="total">–</b><span>สินค้าในระบบทั้งหมด</span></div>
+    <div class="flow"><div class="pipe" id="pipe"></div><div class="pipe-note" id="pipeNote"></div></div>
+  </section>
+  <div class="stats" id="stats"></div>
+  <div class="fetch" id="fetch"></div>
+
+  <h2>คลิปที่ลงแต่ละเพจ</h2>
+  <div class="pages" id="pages"></div>
+
+  <h2>รายการสินค้า</h2>
+  <div class="tools">
+    <input type="search" id="q" placeholder="ค้นชื่อสินค้าหรือร้าน">
+    <select id="stage"><option value="">ทุกสถานะ</option></select>
+    <select id="cat"><option value="">ทุกหมวด</option></select>
+    <select id="sort">
+      <option value="added">เพิ่มล่าสุด</option>
+      <option value="commission">ค่าคอมสูงสุด</option>
+      <option value="sold">ขายดีสุด</option>
+      <option value="when">วันโพสต์ใกล้สุด</option>
+    </select>
+    <span class="note" id="shown"></span>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>สินค้า</th><th>สถานะ</th><th class="num">ขายแล้ว</th><th class="num">ค่าคอม</th><th class="num">ราคา</th><th>เพจ · เวลาโพสต์</th><th>ลิงก์</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <button class="more" id="more" hidden>แสดงเพิ่ม</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const nf = new Intl.NumberFormat("th-TH");
+let data = null, limit = 100;
+const LABEL = {}, ORDER = {};
+
+function soldNum(r) {
+  if (r.sold) return r.sold;
+  const m = String(r.sold_text || "").match(/([\d.]+)\s*(พัน)?/);
+  return m ? parseFloat(m[1]) * (m[2] ? 1000 : 1) : 0;
+}
+function fmtWhen(w) {
+  if (!w) return "";
+  const d = new Date(w.replace(" ", "T"));
+  return isNaN(d) ? w : d.toLocaleString("th-TH", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+}
+
+function render() {
+  if (!data) return;
+  $("total").textContent = nf.format(data.total);
+  const c = data.counts;
+  // pipeline bar: share of every stage
+  $("pipe").innerHTML = data.stages.map(([k, l]) => c[k] ? `<div title="${l} ${c[k]}" style="width:${c[k] / data.total * 100}%;background:var(--s-${k})"></div>` : "").join("");
+  const left = c.fetch + c.ready + c.making;
+  $("pipeNote").textContent = `ยังไม่ได้ทำคลิป ${nf.format(left)} ชิ้น · ทำคลิปแล้วทั้งหมด ${nf.format(c.made + c.sched + c.posted)} ชิ้น`;
+  const active = $("stage").value;
+  $("stats").innerHTML = data.stages.map(([k, l]) =>
+    `<button class="stat" style="--c:var(--s-${k})" data-k="${k}" aria-pressed="${active === k}"><b>${nf.format(c[k])}</b><span>${l}</span></button>`).join("");
+  // fetch status
+  const f = data.fetching, el = $("fetch");
+  el.className = "fetch" + (f.paused ? " paused" : f.running ? " on" : "");
+  el.innerHTML = `<span class="dot"></span><b>${f.paused ? "ดึงข้อมูลหยุดอยู่" : f.running ? "กำลังดึงข้อมูลสินค้า" : "ไม่ได้ดึงข้อมูลอยู่"}</b>`
+    + (f.paused ? `<span>${esc(f.paused).slice(0, 160)}</span>` : `<span class="log">${esc((f.log || []).filter(x => x.startsWith("[")).slice(-1)[0] || "")}</span>`)
+    + (c.fetch ? `<span class="log">· เหลือรอดึง ${nf.format(c.fetch)} ชิ้น</span>` : "");
+  // pages
+  const pg = Object.entries(data.by_page).sort((a, b) => (b[1].sched + b[1].posted) - (a[1].sched + a[1].posted));
+  $("pages").innerHTML = pg.map(([name, v]) => `<div class="page"><h3>${esc(name)}</h3><dl>
+      <dt>ตั้งเวลาไว้</dt><dd>${nf.format(v.sched)}</dd><dt>โพสต์แล้ว</dt><dd>${nf.format(v.posted)}</dd>
+      <dt>รวม</dt><dd><b>${nf.format(v.sched + v.posted)}</b></dd></dl></div>`).join("") || `<div class="empty">ยังไม่มีคลิปที่ตั้งเวลา</div>`;
+  // table
+  const q = $("q").value.trim().toLowerCase();
+  const cat = $("cat").value;
+  let rows = data.rows.filter(r => (!active || r.stage === active) && (!cat || (cat === "-" ? !r.cat : r.cat === cat)) &&
+    (!q || (r.title || "").toLowerCase().includes(q) || (r.shop_name || "").toLowerCase().includes(q)));
+  const s = $("sort").value;
+  rows.sort(s === "commission" ? (a, b) => (b.commission_num || 0) - (a.commission_num || 0)
+    : s === "sold" ? (a, b) => soldNum(b) - soldNum(a)
+    : s === "when" ? (a, b) => (a.when || "9").localeCompare(b.when || "9")
+    : (a, b) => (b.added_at || 0) - (a.added_at || 0));
+  $("shown").textContent = `แสดง ${nf.format(Math.min(limit, rows.length))} จาก ${nf.format(rows.length)} ชิ้น`;
+  $("rows").innerHTML = rows.slice(0, limit).map(r => `<tr>
+    <td>${r.img ? `<img src="${esc(r.img)}" loading="lazy" alt="">` : `<div class="noimg"></div>`}</td>
+    <td class="name">${esc(r.title || r.id)}<small>${r.cat ? `<span class="cat" title="${esc(r.cat_path)}">${esc(r.cat)}</span> · ` : ""}${esc(r.shop_name || "")}${r.rating ? ` · ★ ${r.rating.toFixed(1)}` : ""}</small>
+      ${r.stage === "failed" && r.error ? `<small class="err">${esc(r.error).slice(0, 120)}</small>` : ""}</td>
+    <td><span class="chip" style="--c:var(--s-${r.stage})">${LABEL[r.stage]}</span></td>
+    <td class="num">${esc(r.sold_text || (r.sold ? nf.format(r.sold) : ""))}</td>
+    <td class="num">${esc(r.commission || "")}${r.commission_rate ? `<br><small class="note">${esc(r.commission_rate)}</small>` : ""}</td>
+    <td class="num">${r.price_text ? "฿" + esc(r.price_text) : ""}</td>
+    <td>${r.page ? esc(r.page) + "<br><small class='note'>" + fmtWhen(r.when) + "</small>" : ""}</td>
+    <td><a href="${esc(r.shopee)}" target="_blank" rel="noopener">Shopee</a>${r.fb_url ? `<a href="${esc(r.fb_url)}" target="_blank" rel="noopener">Facebook</a>` : ""}</td>
+  </tr>`).join("") || `<tr><td colspan="8" class="empty">ไม่มีสินค้าที่ตรงกับตัวกรอง</td></tr>`;
+  $("more").hidden = rows.length <= limit;
+}
+
+async function load() {
+  const r = await fetch("/api/stock/overview");
+  data = await r.json();
+  if (!$("stage").options[1]) {
+    data.stages.forEach(([k, l], i) => { LABEL[k] = l; ORDER[k] = i; $("stage").add(new Option(l, k)); });
+  }
+  // category list with counts, most common first (keeps the current pick across refreshes)
+  const cc = {}; data.rows.forEach(r => { const k = r.cat || "-"; cc[k] = (cc[k] || 0) + 1; });
+  const keep = $("cat").value;
+  $("cat").innerHTML = `<option value="">ทุกหมวด (${nf.format(data.rows.length)})</option>` +
+    Object.entries(cc).sort((a, b) => (a[0] === "-") - (b[0] === "-") || b[1] - a[1])
+      .map(([k, n]) => `<option value="${esc(k)}">${k === "-" ? "ยังไม่มีหมวด (ยังไม่ได้ดึง)" : esc(k)} (${nf.format(n)})</option>`).join("");
+  $("cat").value = keep in cc || keep === "" ? keep : "";
+  $("upd").textContent = "อัปเดต " + new Date().toLocaleTimeString("th-TH", {hour: "2-digit", minute: "2-digit"});
+  render();
+}
+
+$("stats").addEventListener("click", e => {
+  const b = e.target.closest(".stat"); if (!b) return;
+  $("stage").value = $("stage").value === b.dataset.k ? "" : b.dataset.k; limit = 100; render();
+});
+["q", "stage", "cat", "sort"].forEach(id => $(id).addEventListener("input", () => { limit = 100; render(); }));
+$("more").onclick = () => { limit += 100; render(); };
+$("reload").onclick = load;
+load();
+setInterval(() => { if (!document.hidden) load(); }, 30000);  // fetching and clip making change counts all the time
+</script>
+<script>
+function themeSync(){ const d = document.documentElement.dataset.theme === 'dark'; const b = document.getElementById('themebtn'); if (b) b.textContent = d ? '☀️' : '🌙'; }
+function themeToggle(){ const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('theme', t); } catch (e) {} themeSync(); }
+themeSync();
+</script>
+</body>
+</html>

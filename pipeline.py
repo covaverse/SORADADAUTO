@@ -134,7 +134,7 @@ def _directive_leaked(path):
     except Exception as e:
         print("directive check failed:", repr(e), flush=True)
         return False
-    leaked = bool(re.search(r"\b(read|script|markers?|instructions?|pause briefly|aloud)\b", said))
+    leaked = bool(re.search(r"\b(read|script|markers?|instructions?|pause briefly|aloud|speaking|style|tiktok)\b", said))
     print("directive check:", "LEAKED" if leaked else "ok", said[:80], flush=True)
     return leaked
 
@@ -498,6 +498,16 @@ def _vis(s):
     return sum(1 for c in s if c not in _MARKS)
 
 
+def _label_fit(lab, n=11, most=15):
+    """A label up to `most` letters stays on ONE line with a smaller font: _wrap can only break between letters
+    (no Thai word list here), which split words ("ไฟถนนโซ|ล่าเซลล์", "ไม่ต้องเดิ|นสายไฟ", 5 Dec 2026)."""
+    v = _vis(lab)
+    if n < v <= most:
+        return rf"{{\fs{int(158 * n / v)}}}" + lab, 1
+    w = _wrap(lab, n)
+    return w, 1 + w.count(r"\N")
+
+
 def _wrap(text, n=20):
     """Balanced line breaks for Thai. Prefer spaces; with none nearby (Thai often has none), break at a
     letter boundary that doesn't split a vowel or tone mark from its consonant. libass can't do this itself."""
@@ -613,7 +623,7 @@ def label_digits(label):
 
     def conv(m):
         one = dict(zip("ศูนย์ หนึ่ง สอง สาม สี่ ห้า หก เจ็ด แปด เก้า".split(), "0123456789"))
-        if re.fullmatch(rf"(?:{'|'.join(one)}){{3,}}\s*", m.group(0)):  # read digit by digit: สามศูนย์สี่ = 304
+        if re.fullmatch(rf"(?:{'|'.join(one)}){{2,}}\s*", m.group(0)):  # digit by digit: สามศูนย์สี่ = 304, หกแปด = 68
             return " " + "".join(one[x] for x in re.findall("|".join(one), m.group(0))) + " "
         nums = auto._thai_numbers(m.group(0))
         if not nums:
@@ -626,12 +636,15 @@ def label_digits(label):
     units = ("นิ้ว|กว่า|ครั้ง|ชิ้น|สี(?![่้])|ระดับ|ชั้น|ซม|มม|เซน|มิล|กรัม|กิโล|ลิตร|มล|วัน|ชั่วโมง|นาที|วิ|เมตร|ปี|ดาว|รีวิว|คน|"
              "แผ่น|ใบ|องศา|ช่อง|โหมด|แบบ|ขนาด|ขา|หัว|ใบมีด|เท่า|รอบ|ตัว|อัน|ม้วน|คู่|ด้าน|ระบบ")
     # digits with a Thai multiplier (Shopee's "1พัน+", "1.2หมื่น") first, or "1พัน" became "1 1,000"
+    for th, en in (("ไอพี", "IP"), ("ยูเอสบี", "USB"), ("แอลอีดี", "LED"), ("ไทป์ซี", "Type-C")):
+        label = label.replace(th, en)  # "กันน้ำไอพีหกแปด" must read IP68, not "ไอพี 8"
     mul = {"พัน": 1000, "หมื่น": 10000, "แสน": 100000, "ล้าน": 1000000}
     label = re.sub(r"(\d+(?:\.\d+)?)\s*(พัน|หมื่น|แสน|ล้าน)", lambda m: f"{int(float(m[1]) * mul[m[2]]):,}", label)
     out = re.sub(rf"(?:{_NUMWORD})+(?:จุด(?:{_NUMWORD})+)?(?=\s|$|[★!?/+.,]|{units})\s*",
                  conv, label)
     out = re.sub(r" {2,}", " ", out).strip()
     # keep a number with the word after it ("14 นิ้ว") on one line: no-break space after digits
+    out = re.sub(r"(IP|USB|LED) (\d)", r"\1\2", out)  # "IP 68" -> "IP68"
     return re.sub(r"(\d) (?=[^\s\d])", r"\1" + "\u00a0", out)
 
 
@@ -672,7 +685,9 @@ def label_events(cues, labels, anim=True, cta=None, motion=False, label_y=None):
             events.append(f"Dialogue: 1,{_ts(start)},{_ts(end)},LS,,0,0,0,,{{{at}\\frz-5{pop}{shake}}}{lab}")
         else:
             # numbers and ★ in the highlight colour; the rest white
-            txt = re.sub(r"(★\s*[\d.,+]+|[\d][\d.,+%°]*)", lambda m: rf"{{\c{hot}}}{m.group(0)}{{\c{W}}}", _wrap(lab, 11))
+            fit = _label_fit(lab)[0]
+            tag, body = (fit.split("}", 1)[0] + "}", fit.split("}", 1)[1]) if fit.startswith("{") else ("", fit)
+            txt = tag + re.sub(r"(★\s*[\d.,+]+|[\d][\d.,+%°]*)", lambda m: rf"{{\c{hot}}}{m.group(0)}{{\c{W}}}", body)
             y = ly or LABEL_TOP
             if motion and anim:
                 x0 = -300 if i % 2 == 0 else 1380   # alternate sides
@@ -789,7 +804,7 @@ def label_slots(cues, labels, faces):
         if sticker:
             slots, band = (960, 1400), lambda y: (y - 150, y + 150)
         else:
-            h = 200 * (1 + _wrap(label_digits(lab.strip()), 11).count(r"\N"))
+            h = 200 * _label_fit(label_digits(lab.strip()))[1]
             slots, band = (LABEL_TOP, LABEL_LOW), lambda y, h=h: (y, y + h)
         if not f:
             ys.append(slots[0])
@@ -1064,6 +1079,11 @@ def build_cuts(job, cues, labels, nsegs, log=print, motion=True):
     # Shot 1 is the "problem" shot (often someone else's old product): use it only up to the "พอเลย!" line.
     # Every line after that shows the real product, so it rotates through shots 2.. only.
     stop = next((i for i, l in enumerate(labels) if "พอเลย" in l), 0)
+    # 4+ shots = a makeover story (before -> work -> after, meta.SHOT_BLOCKS): lines must follow the shots in
+    # order, or the "after" line showed the messy "before" shot (wallpaper test, 5 Dec 2026)
+    story_order = nsegs >= 4
+    footage = [i for i in range(n) if not (has_img and SOCIAL.search(labels[i] + " " + cues[i]["text"]))
+                and "ตะกร้า" not in labels[i]]  # the cart line sits under the end card
     for i, c in enumerate(cues):
         start = 0 if i == 0 else c["start"]
         end = cues[i + 1]["start"] if i + 1 < n else c["end"] + 3.0
@@ -1078,6 +1098,13 @@ def build_cuts(job, cues, labels, nsegs, log=print, motion=True):
             u = used[after]
             k = pool[u % len(pool)]
             off = ((u // len(pool)) * 2.3) % max(0.1, lens[k] - L) if lens[k] > L else 0
+            if story_order and i in footage:
+                pos = footage.index(i)
+                k = min(nsegs - 1, pos * nsegs // len(footage))
+                same = [j for j in footage if min(nsegs - 1, footage.index(j) * nsegs // len(footage)) == k]
+                off = min(max(0.0, lens[k] - L), same.index(i) * 2.0) if lens[k] > L else 0
+            if nsegs == 1 and lens[0] > L:  # one continuous shot (timelapse / oneshot): keep time moving forward
+                off = min(lens[0] - L, start * lens[0] / max(1.0, cues[-1]["end"]))
             used[after] += 1
             if motion == "anime":
                 last = i == n - 1 or "ตะกร้า" in labels[i]

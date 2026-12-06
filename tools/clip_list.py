@@ -13,8 +13,10 @@ DESK = "C:/Users/com/Desktop/AI_VIDEO"  # the owner reads the list here; the app
 NOTES = os.path.join(HERE, "catalog", "clip_notes.json")
 PLAN = os.path.join(HERE, "catalog", "plan.md")  # hand-written plan, copied in at the top
 TH = {"problem": "ปัญหา/ทางแก้", "story": "เรื่องสั้น", "top3": "3 เหตุผล", "news": "ข่าวด่วน", "quiz": "ทายคำถาม",
-      "trailer": "ตัวอย่างหนัง", "who": "เหมาะกับใคร", "character": "สินค้าพูดเอง", "qa": "ถาม-ตอบ", "tour": "พาทัวร์",
-      "ideas": "ไอเดียใช้"}
+      "trailer": "ตัวอย่างหนัง", "who": "เหมาะกับใคร", "talking": "สินค้าพูดเอง", "qa": "ถาม-ตอบ", "tour": "พาทัวร์",
+      "ideas": "ไอเดียใช้", "makeover": "แปลงร่างพื้นที่", "character": "ตัวละครยาย+แปลงร่าง", "timelapse": "ไทม์แลปส์",
+      "oneshot": "ช็อตเดียว"}
+MERGED = "20261206-185300"  # batches before the 1.1.1 merge used "character" for the talking-product format (now "talking")
 
 
 def main():
@@ -31,6 +33,8 @@ def main():
             if it.get("status") != "เสร็จ" and not post:
                 continue  # never finished: nothing to reuse
             angle = it.get("angle") or (it.get("st") or {}).get("angle") or (b.get("settings") or {}).get("angle") or ""
+            if angle == "character" and b["id"] < MERGED:
+                angle = "talking"
             key = f"{b['id']}:{i}"
             if post:
                 state = f"{post['status']} {post['when_at'] or ''}".strip()

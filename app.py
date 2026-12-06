@@ -33,7 +33,25 @@ class _TaskQueue:
         return self._q.get()[2]
 
 
-tasks, q = {}, _TaskQueue()
+# Three lanes run side by side, one per website, each with its own worker thread, its own Playwright connection
+# to the same Chrome (meta._context is per thread) and its own tabs. Work for the same site still goes one at a
+# time, which is also what keeps Facebook and Shopee from seeing bot-like bursts.
+LANES = ("clip", "fb", "shopee")
+LANE = {"post": "fb", "comments": "fb", "fbstats": "fb", "fbswitch": "fb", "fblook": "fb",
+        "fbtrash": "fb", "fbdelete": "fb",  # SORADADAUTO: page clean-up runs in the Facebook tab too
+        "harvest": "shopee", "shopee": "shopee", "offers": "shopee", "peek": "shopee", "affiliate": "shopee",
+        "affstats": "shopee", "cookies": "shopee"}  # everything else (batch, drama, meta.ai, TTS, render, login): clip
+
+
+class _Lanes:
+    def __init__(self):
+        self.lanes = {n: _TaskQueue() for n in LANES}
+
+    def put(self, t):
+        self.lanes[LANE.get(t["kind"], "clip")].put(t)
+
+
+tasks, q = {}, _Lanes()
 
 # Live activity feed for the web pages: every task's log line, with time and task kind (see /api/activity).
 import collections
@@ -41,11 +59,47 @@ ACTIVITY = collections.deque(maxlen=400)
 KIND_TH = {"batch": "ทำคลิป", "harvest": "ดึงข้อมูลสินค้า", "comments": "คอมเมนต์ลิงก์ตะกร้า", "post": "ตั้งเวลาโพสต์",
            "drama": "ละคร", "fbstats": "ดึงยอดวิว Facebook", "affstats": "ดึงยอด Shopee", "fblook": "เปิดดูหน้าเว็บ",
            "fbswitch": "สลับเพจ", "shopee": "อ่านสินค้า Shopee", "video": "ทำวิดีโอ", "render": "ตัดต่อ",
-           "open": "เปิดเบราว์เซอร์", "cookies": "สำรองล็อกอิน", "cli": "SORADADAUTO"}
+           "open": "เปิดเบราว์เซอร์", "cookies": "สำรองล็อกอิน", "cli": "SORADADAUTO", "server": "ระบบ",
+           "fbtrash": "ย้ายโพสต์ลงถังขยะ", "fbdelete": "ลบโพสต์ถาวร", "aistudio_tts": "เสียง AI Studio"}
+
+
+LOG_DIR = os.path.join(HERE, "logs")  # kept on disk so a hang or restart can be traced afterwards (not in git)
+_log_lock = threading.Lock()
+
+
+def _logline(name, line):
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with _log_lock, open(os.path.join(LOG_DIR, name), "a", encoding="utf-8") as f:
+            f.write(line + chr(10))
+    except Exception:
+        pass
 
 
 def _note(kind, msg, tid=None):
-    ACTIVITY.append({"t": time.time(), "kind": kind, "label": KIND_TH.get(kind, kind), "tid": tid, "msg": str(msg)})
+    now = time.time()
+    ACTIVITY.append({"t": now, "kind": kind, "label": KIND_TH.get(kind, kind), "tid": tid, "msg": str(msg)})
+    _logline(f"activity-{time.strftime('%Y%m%d', time.localtime(now))}.log",
+             f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} [{kind}:{tid or '-'}] {msg}")
+
+
+# Jobs that can pick up where they stopped. Their queued/running state is mirrored to logs/running.json, so after a
+# crash or restart the server knows what was cut off, writes that to the log, and starts it again.
+RESUMABLE = ("batch", "harvest")
+
+
+def _save_running():
+    try:
+        live = [{"id": t["id"], "kind": t["kind"], "args": t["args"], "status": t["status"],
+                 "started": t.get("started"), "last": (list(t.get("log") or [])[-1:] or [""])[0]}
+                for t in list(tasks.values()) if t["kind"] in RESUMABLE and t["status"] in ("queued", "running")]
+        os.makedirs(LOG_DIR, exist_ok=True)
+        tmp = os.path.join(LOG_DIR, "running.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"t": time.time(), "pid": os.getpid(), "tasks": live}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, os.path.join(LOG_DIR, "running.json"))
+    except Exception:
+        pass
 
 
 class _Feed(list):
@@ -182,6 +236,8 @@ def run_task(t):
         for pg in library.pages():
             if a.get("pages") and pg["id"] not in a["pages"]:
                 continue
+            if not a.get("pages") and _api_ok(pg["id"]):
+                continue  # this page is read by the Graph API (api_views), no browser needed
             try:
                 out[pg["fb_name"]] = stats.save_fb(pg["id"], fb.page_stats(pg["fb_name"], log))
             except Exception as e:
@@ -282,17 +338,35 @@ def run_task(t):
     raise ValueError(kind)
 
 
-def worker():
+RUNNING = {}  # lane -> (task, started): the watchdog below dumps stacks when one runs far too long
+
+
+def _watchdog():
+    """A stuck browser call hangs silently; print every thread's stack if a task runs too long.
+    (faulthandler's own timer is process-wide, so it can't serve three lanes.)"""
+    import faulthandler, sys
+    limit = {"batch": 3600, "harvest": 3600, "post": 3600, "drama": 3600, "fblook": 600, "fbswitch": 300,
+             "video": 600, "render": 600}
+    warned = set()
     while True:
-        t = q.get()
+        time.sleep(30)
+        for lane, (t, t0) in list(RUNNING.items()):
+            if time.time() - t0 > limit.get(t["kind"], 240) and (t["id"], int((time.time() - t0) // 600)) not in warned:
+                warned.add((t["id"], int((time.time() - t0) // 600)))
+                print(f"[watchdog] lane {lane}: {t['kind']} {t['id']} running {time.time() - t0:.0f}s", file=sys.stderr)
+                faulthandler.dump_traceback(file=sys.stderr)
+
+
+def worker(lane):
+    while True:
+        t = q.lanes[lane].get()
         t["status"] = "running"
         if not isinstance(t.get("log"), _Feed):
             t["log"] = _Feed(t, t.get("log"))
         t["started"] = t.get("started") or time.time()
         _note(t["kind"], "เริ่ม", t["id"])
-        import faulthandler, sys
-        # A stuck browser call hangs silently; dump every thread's stack to the log if a task runs too long.
-        faulthandler.dump_traceback_later({"batch": 3600, "harvest": 3600, "post": 3600, "drama": 3600, "fblook": 600, "fbswitch": 300, "video": 600, "render": 600}.get(t["kind"], 240), repeat=True, file=sys.stderr)
+        RUNNING[lane] = (t, time.time())
+        _save_running()
         try:
             res = run_task(t)
             if isinstance(res, dict) and res.get("_next"):  # stepwise task (drama): yield the worker, continue later
@@ -307,10 +381,13 @@ def worker():
             t["error"], t["status"] = str(e), "error"
             _note(t["kind"], f"ผิดพลาด: {e}", t["id"])
         finally:
-            faulthandler.cancel_dump_traceback_later()
+            RUNNING.pop(lane, None)
+            _save_running()
 
 
-threading.Thread(target=worker, daemon=True).start()
+for _lane in LANES:
+    threading.Thread(target=worker, args=(_lane,), daemon=True, name=f"lane-{_lane}").start()
+threading.Thread(target=_watchdog, daemon=True).start()
 
 
 def comment_ticker():
@@ -349,28 +426,102 @@ def _comments_between_items(log):
         posts.comment_due(log)
 
 
-auto.BETWEEN = _comments_between_items
+# Not used since the lanes: comments belong to the Facebook lane (comment_ticker queues them every 10 min and they
+# no longer wait behind clip making). Running them from the clip lane would switch the Facebook profile under a
+# post the Facebook lane is uploading.
+auto.BETWEEN = None
+
+
+API_BUSY = threading.Event()
+
+
+def _api_ok(page_id):
+    """Page has a Graph API token and its last API read did not fail."""
+    try:
+        import fbapi
+        r = fbapi._db().execute("SELECT last_error FROM fb_api WHERE page_id=?", (page_id,)).fetchone()
+        return bool(r) and not r["last_error"]
+    except Exception:
+        return False
+
+
+def api_views():
+    """Read every API-connected page now (seconds, no browser, outside the queue). Returns the page ids that
+    still need the browser reader: no token, or the API failed this time."""
+    import importlib, fbapi, stats
+    importlib.reload(fbapi); importlib.reload(stats)
+    need = []
+    API_BUSY.set()
+    try:
+        for pg in library.pages():
+            if not pg.get("fb_name"):
+                continue
+            if not fbapi.has_token(pg["id"]):
+                need.append(pg["id"])
+                continue
+            try:
+                reels = fbapi.read_page(pg["id"], lambda m: _note("fbapi", m))
+                r = stats.save_api(pg["id"], reels or [])
+                _note("fbapi", f"{pg['fb_name']}: ยอดวิวจาก API {r['matched']}/{r['rows']} รีลตรงกับคลิป")
+            except Exception as e:
+                _note("fbapi", f"{pg['fb_name']}: API อ่านไม่ได้ ({e}) — ใช้เบราว์เซอร์แทน")
+                need.append(pg["id"])
+    finally:
+        API_BUSY.clear()
+    return need
+
+
+def refresh_views(shopee=True):
+    """API pages in a thread now; pages without a working token + Shopee through the browser queue."""
+    def go():
+        need = api_views()
+        busy = any(t["kind"] == "fbstats" and t["status"] in ("queued", "running") for t in tasks.values())
+        if need and not busy:
+            _queue("fbstats", {"pages": need})
+    threading.Thread(target=go, daemon=True).start()
+    if shopee and not any(t["kind"] == "affstats" and t["status"] in ("queued", "running") for t in tasks.values()):
+        _queue("affstats", {})
 
 
 def stats_ticker():
-    """Every 6 h, when nothing else is queued: re-read reel numbers (Business Suite) and Shopee Affiliate reports."""
-    last = time.time()  # first run 6 h after start: the Shopee report can hang and hold up clips
+    """Reel numbers + Shopee reports, by themselves. Pages connected to the Graph API are read every hour
+    (seconds, outside the queue); the browser reader (pages without a token) and Shopee every 3 h, joining the
+    queue behind whatever runs (waiting for a fully idle queue starved it for days while clips were made).
+    Times come from the database, so a server restart doesn't reset the clock."""
+    import stats, fbapi
+    try:
+        c = stats.db()
+        last_slow = max(c.execute("SELECT MAX(fb_updated) FROM post_stats WHERE COALESCE(source,'browser')='browser'").fetchone()[0] or 0,
+                        (stats.summary() or {}).get("updated") or 0)
+    except Exception:
+        last_slow = 0
+    tried_api = 0
     while True:
-        time.sleep(900)
-        if time.time() - last < 6 * 3600:
+        time.sleep(600)
+        try:
+            linked = fbapi._db().execute("SELECT COUNT(*) FROM fb_api").fetchone()[0]
+        except Exception:
+            linked = 0
+        if linked and time.time() - tried_api >= 3600 and not API_BUSY.is_set():
+            tried_api = time.time()
+            threading.Thread(target=api_views, daemon=True).start()
+        if time.time() - last_slow < 3 * 3600:
             continue
-        if any(t["status"] in ("queued", "running") for t in tasks.values()):
+        if any(t["kind"] in ("fbstats", "affstats") and t["status"] in ("queued", "running") for t in tasks.values()):
             continue
-        last = time.time()
-        _queue("fbstats", {})
+        last_slow = time.time()
+        need = [pg["id"] for pg in library.pages() if pg.get("fb_name") and not _api_ok(pg["id"])]
+        if need:
+            _queue("fbstats", {"pages": need})
         _queue("affstats", {})
 
 
 def cookie_ticker():
-    """Every 30 min, when the worker is idle: back up the login cookies (meta.save_cookies)."""
+    """Every 30 min, when the Shopee lane (where it runs) is idle: back up the login cookies (meta.save_cookies)."""
     while True:
         time.sleep(1800)
-        if not meta._cdp_up() or any(t["status"] in ("queued", "running") for t in tasks.values()):
+        if not meta._cdp_up() or any(t["status"] in ("queued", "running") and LANE.get(t["kind"], "clip") == "shopee"
+                                     for t in tasks.values()):
             continue
         _queue("cookies", {})
 
@@ -500,6 +651,7 @@ def batch_start(bid):
     tasks[tid] = {"id": tid, "kind": "batch", "args": {"id": bid, "job": "batch"}, "status": "queued",
                   "log": [], "result": None, "error": None}
     q.put(tasks[tid])
+    _save_running()
     return {"ok": True, "task": tid}
 
 
@@ -543,7 +695,10 @@ def activity():
     if run:
         cur = {"kind": run["kind"], "label": KIND_TH.get(run["kind"], run["kind"]), "started": run.get("started"),
                "last": (run["log"][-1] if run["log"] else "เริ่ม")}
-    return {"now": time.time(), "running": cur, "queued": queued,
+    lanes = [{"lane": ln, "id": t["id"], "kind": t["kind"], "label": KIND_TH.get(t["kind"], t["kind"]),
+              "batch": t["args"].get("id"), "started": t.get("started"), "last": (list(t["log"])[-1:] or ["เริ่ม"])[0]}
+             for ln, (t, _) in list(RUNNING.items())]
+    return {"now": time.time(), "running": cur, "queued": queued, "lanes": lanes, "pid": os.getpid(),
             "feed": [e for e in ACTIVITY if e["t"] > since][-120:]}
 
 
@@ -551,6 +706,85 @@ def activity():
 def activity_note():
     a = request.get_json(silent=True) or request.form
     _note(a.get("kind") or "cli", a.get("msg") or "")
+    return {"ok": True}
+
+
+@app.get("/views")
+def views_page():
+    return send_from_directory(HERE, "views.html")
+
+
+@app.get("/stock")
+def stock_page():
+    return send_from_directory(HERE, "stock.html")
+
+
+@app.get("/api/stock/overview")
+def stock_overview():
+    import stock
+    return jsonify(stock.overview())
+
+
+@app.get("/docs/facebook-api")
+def facebook_api_doc():
+    """The token how-to (docs/facebook-api.md) as a plain readable page with clickable links."""
+    import html as H, re as R
+    md = open(os.path.join(HERE, "docs", "facebook-api.md"), encoding="utf-8").read()
+    body = []
+    for line in md.splitlines():
+        t = H.escape(line)
+        t = R.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+        t = R.sub(r"`(.+?)`", r"<code>\1</code>", t)
+        t = R.sub(r"(https://[^\s<)]+)", r'<a href="\1" target="_blank" rel="noopener">\1</a>', t)
+        if t.startswith("# "):
+            t = f"<h1>{t[2:]}</h1>"
+        elif t.startswith("## "):
+            t = f"<h2>{t[3:]}</h2>"
+        elif t.startswith("&gt; "):
+            t = f"<p class=q>{t[5:]}</p>"
+        elif t.strip():
+            t = f"<p>{t}</p>"
+        body.append(t)
+    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>เชื่อม Facebook API</title><style>body{font:16px/1.7 'Leelawadee UI',sans-serif;max-width:760px;"
+            "margin:24px auto;padding:0 16px}p{margin:4px 0}h2{margin-top:28px}code{background:#eee;padding:1px 6px;"
+            "border-radius:4px}.q{background:#fde9df;padding:6px 12px;border-radius:8px}a{color:#c2410c}</style>"
+            + "\n".join(body))
+
+
+@app.get("/api/views")
+def views_data():
+    import importlib, stats; importlib.reload(stats)
+    out = stats.dashboard()
+    out["refreshing"] = [t["kind"] for t in tasks.values()
+                         if t["kind"] in ("fbstats", "affstats") and t["status"] in ("queued", "running")]
+    if API_BUSY.is_set():
+        out["refreshing"].append("fbapi")
+    import fbapi
+    out["api"] = fbapi.status()
+    return jsonify(out)
+
+
+@app.post("/api/fbapi/connect")
+def fbapi_connect():
+    """Body {token}: a long-lived user token. Swapped for Page tokens at once; the user token is not kept."""
+    import importlib, fbapi; importlib.reload(fbapi)
+    tok = (request.get_json(force=True).get("token") or "").strip()
+    if len(tok) < 20:
+        return {"error": "วาง token ก่อน"}, 400
+    try:
+        r = fbapi.connect(tok)
+    except Exception as e:
+        return {"error": str(e)}, 400
+    if r["linked"]:
+        refresh_views(shopee=False)
+    return r
+
+
+@app.post("/api/fbapi/disconnect")
+def fbapi_disconnect():
+    import fbapi
+    fbapi.disconnect()
     return {"ok": True}
 
 
@@ -564,9 +798,10 @@ def stats_summary():
 def stats_refresh():
     """Read Business Suite (views per reel, every page) and the Shopee Affiliate reports again."""
     busy = [t["id"] for t in tasks.values() if t["kind"] in ("fbstats", "affstats") and t["status"] in ("queued", "running")]
-    if busy:
+    if busy or API_BUSY.is_set():
         return {"ok": True, "already": busy}
-    return {"ok": True, "tasks": [_queue("fbstats", {}), _queue("affstats", {})]}
+    refresh_views()
+    return {"ok": True}
 
 
 # ---------- read-only views for the dashboard UI (dash.py: never writes, never touches Chrome) ----------
@@ -595,6 +830,17 @@ def cliplib_list():
     return jsonify(cliplib.clips())
 
 
+@app.get("/api/cliplib/<bid>/<int:idx>/prompts")
+def cliplib_prompts(bid, idx):
+    import cliplib
+    if not all(c.isalnum() or c == "-" for c in bid):
+        abort(404)
+    try:
+        return cliplib.prompts(bid, idx)
+    except (OSError, IndexError, KeyError):
+        abort(404)
+
+
 @app.get("/batchfiles/<bid>/<path:name>")
 def batch_files(bid, name):
     if not all(c.isalnum() or c == "-" for c in bid):
@@ -608,6 +854,7 @@ def _queue(kind, args):
     tasks[tid] = {"id": tid, "kind": kind, "args": {**args, "job": kind}, "status": "queued", "log": [],
                   "result": None, "error": None}
     q.put(tasks[tid])
+    _save_running()
     return tid
 
 
@@ -683,7 +930,8 @@ def stock_get():
     import stock
     out = stock.listing()
     pages = library.pages()
-    out.update(styles=stock.STYLES, batches=stock.batches(), pages=pages,
+    import meta
+    out.update(styles=stock.STYLES, story_types=meta.STORY_TYPES, batches=stock.batches(), pages=pages,
                last_slot={p["id"]: stock.last_slot(p["id"]) for p in pages if isinstance(p, dict) and "id" in p},
                fetching_now=_harvest_busy())
     return jsonify(out)
@@ -748,7 +996,8 @@ def stock_make():
     import stock
     a = request.get_json(force=True)
     try:
-        b = stock.make(a.get("style"), int(a.get("n") or 0), a.get("ids") or None, a.get("angles") or 1)
+        b = stock.make(a.get("style"), int(a.get("n") or 0), a.get("ids") or None, a.get("angles") or 1,
+                       a.get("angle") or None)
     except ValueError as e:
         return {"error": str(e)}, 400
     return {"id": b["id"], "count": len(b["items"]), "task": _queue("batch", {"id": b["id"]})}
@@ -1008,7 +1257,45 @@ def api_credits():
         return {"error": str(e)}, 500
 
 
+def _resume_interrupted():
+    """On boot: log what the last run left unfinished and start those jobs again (AC_NORESUME=1 to skip)."""
+    path = os.path.join(LOG_DIR, "running.json")
+    try:
+        prev = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        prev = {"tasks": []}
+    _note("server", f"เริ่มเซิร์ฟเวอร์ pid {os.getpid()}")
+    left = prev.get("tasks") or []
+    if not left:
+        _save_running()
+        return
+    when = time.strftime("%H:%M:%S", time.localtime(prev.get("t") or 0))
+    for x in left:
+        _note("server", f"งานค้างจากรอบก่อน (pid {prev.get('pid')}, บันทึกล่าสุด {when}): {KIND_TH.get(x['kind'], x['kind'])} "
+                        f"{x['args'].get('id') or ''} [{x['status']}] ทำถึง: {x.get('last') or '-'}", x["id"])
+    if os.environ.get("AC_NORESUME"):
+        _note("server", "AC_NORESUME — ไม่ทำงานค้างต่อ")
+        _save_running()
+        return
+    for x in left:
+        try:
+            if x["kind"] == "batch" and x["args"].get("id"):
+                bid = x["args"]["id"]
+                auto.load(bid)
+                if not _batch_running(bid):
+                    tid = _queue("batch", {"id": bid})
+                    _note("server", f"ทำคลิปต่อ {bid} → งาน {tid}", tid)
+            elif x["kind"] == "harvest" and not _harvest_busy():
+                a = {k: v for k, v in x["args"].items() if k != "job"}
+                tid = _queue("harvest", a)
+                _note("server", f"ดึงข้อมูลสินค้าต่อ → งาน {tid}", tid)
+        except Exception as e:
+            _note("server", f"ทำงานค้างต่อไม่ได้ ({x['kind']} {x['args'].get('id') or ''}): {e}")
+    _save_running()
+
+
 if __name__ == "__main__":
+    _resume_interrupted()
     print(f"SORADADAUTO: http://127.0.0.1:{lan.PORT}", flush=True)
     if lan.enabled():
         print("จากเครื่องอื่นในวง Wi-Fi: " + "  ".join(lan.addresses()), flush=True)

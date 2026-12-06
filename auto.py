@@ -1,7 +1,8 @@
 # Batch mode: a list of Shopee links (or the Affiliate bulk-link CSV) -> one finished clip per product.
-# Runs on the app's single worker thread. State lives in batches/<id>/batch.json so a stopped or
+# Runs on the app's clip lane; the voice/edit half of each clip runs on the edit lane (EDIT below), so meta.ai starts
+# the next product while the last one is being edited. State lives in batches/<id>/batch.json so a stopped or
 # crashed batch resumes where it left off; finished clips + captions + manifest.csv land in that folder.
-import csv, io, json, os, random, re, shutil, time
+import concurrent.futures, csv, io, json, os, random, re, shutil, threading, time
 
 import meta, pipeline, shopee
 
@@ -11,6 +12,8 @@ JOBS = os.path.join(HERE, "jobs")
 for _d in (BATCHES, JOBS):  # a fresh install starts without them
     os.makedirs(_d, exist_ok=True)
 STOP = set()  # batch ids asked to stop
+EDIT = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="lane-edit")  # one edit at a time (GPU)
+_SAVE = threading.RLock()  # the clip lane and the edit lane both update the same batch dict
 
 
 # ---------- input ----------
@@ -112,8 +115,9 @@ def number_flags(script, details):
 
 
 BANNED = [(r"ราคา|บาท|ลดราคา|โปรโมชัน|ส่วนลด|ฟรีค่าส่ง", "พูดถึงราคา/โปร"),
-          (r"รักษา|หายขาด|นอนหลับ|ช่วยให้หลับ|ลดน้ำหนัก|ผอม|ปลอดภัย 100|ดีต่อสุขภาพ|ปวดคอ|ทางเดินหายใจ|กรน(?:น้อย|ดัง)|(?:นอน|เสียง|แก้|เลิก|หาย|เรื่อง|ลด)(?:การ)?กรน", "อ้างเรื่องสุขภาพ"),
-          (r"(?i)\bpov\b|พีโอวี", "คำกำกับฉากถูกอ่านออกเสียง")]
+          (r"รักษา|หายขาด|นอนหลับ|ช่วยให้หลับ|ลดน้ำหนัก|ผอม|ปลอดภัย 100|ดีต่อสุขภาพ|ปวดคอ|ปวดเกร็ง|บ่าไหล่|ลดปวด|แพ้ง่าย|ภูมิแพ้|ทางเดินหายใจ|กรน(?:น้อย|ดัง)|(?:นอน|เสียง|แก้|เลิก|หาย|เรื่อง|ลด)(?:การ)?กรน|ปวดหลัง|ปวดขา|ปวดเมื่อย|จาม|คันจมูก|พยาธิ|ท้องเสีย", "อ้างเรื่องสุขภาพ"),
+          (r"(?i)\bpov\b|พีโอวี|speaking style|สไตล์การพูด","คำกำกับฉากถูกอ่านออกเสียง"),
+          (r"ได้รับของแล้ว|แกะกล่อง(?:แล้ว|มา)", "อ้างว่าได้ของจริง")]
 
 
 def rule_fix(script):
@@ -122,6 +126,10 @@ def rule_fix(script):
     # The Reels cart sits under the clip (and the link in the comments): never say "yellow cart"
     yellow = r"ต(?:ระ|ะ)กร้า(?:สี)?เหลือง"
     for line in script.splitlines():
+        if "||" not in line and line.count("|") == 1:
+            # meta.ai sometimes writes one bar ("spoken | label"): without this the label is read aloud and the
+            # whole line becomes the on-screen label (Haby clip, 5 Dec 2026)
+            line = line.replace("|", "||")
         said, bar, label = line.partition("||")
         line = re.sub(yellow, "ตะกร้าล่างคลิป หรือในคอมเมนต์", said) + bar + re.sub(yellow, "ตะกร้าใต้คลิป", label)
         hit = next((why for pat, why in BANNED if re.search(pat, line)), None)
@@ -141,11 +149,26 @@ def load(bid):
     return json.load(open(_path(bid), encoding="utf-8"))
 
 
+def _dumps(b):
+    for n in range(20):  # the other lane may be adding a key to its item right now: just serialize again
+        try:
+            return json.dumps(b, ensure_ascii=False, indent=1)
+        except RuntimeError:
+            time.sleep(0.05)
+    return json.dumps(json.loads(json.dumps(b, default=str)), ensure_ascii=False, indent=1)
+
+
 def save(b):
     os.makedirs(os.path.dirname(_path(b["id"])), exist_ok=True)
+    with _SAVE:
+        _save(b)
+
+
+def _save(b):
     tmp = _path(b["id"]) + ".tmp"
+    data = _dumps(b)
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(b, f, ensure_ascii=False, indent=1)
+        f.write(data)
     for n in range(20):  # OneDrive/antivirus briefly lock batch.json while syncing ([WinError 5] Access is denied)
         try:
             os.replace(tmp, _path(b["id"]))
@@ -188,6 +211,8 @@ def _safe(s, n=40):
 def write_manifest(b):
     """manifest.csv: everything a later posting step needs (file, caption, affiliate link)."""
     folder = os.path.join(BATCHES, b["id"])
+    with _SAVE:
+        b = json.loads(_dumps(b))  # a still copy: the other lane keeps editing the live one
     with open(os.path.join(folder, "manifest.csv"), "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["no", "status", "title", "video_file", "caption_file", "affiliate_link", "product_url",
@@ -279,7 +304,7 @@ def make_clip(b, i, log):
         script, hooks, hook = s["script"], s.get("hooks") or [], s.get("hook", "")
         it["flags"] = s.get("notes", [])
         it["hook"], it["hooks"], it["script"] = hook, hooks, script
-        clips += [os.path.join(d, "clips", f) for f in old[-3:]]
+        clips += [os.path.join(d, "clips", f) for f in old[-(meta.SHOT_COUNT.get(st.get("angle") or "", 3) if st.get("story") == "fast" else 3):]]
     else:
         step("คิดสคริปต์ (meta.ai เขียนบท)")
         details = info["description"][:1200]
@@ -325,7 +350,8 @@ def make_clip(b, i, log):
 
     groups = None
     if not resume and (src == "meta" or src == "both" or not clips):
-        shots = [x.strip(" -•*") for x in (s.get("prompt") or "").splitlines() if x.strip(" -•*")][:3]
+        n_shots = meta.SHOT_COUNT.get(st.get("angle") or "", 3) if st.get("story") == "fast" else 3  # makeover reels: 4-5
+        shots = [x.strip(" -•*") for x in (s.get("prompt") or "").splitlines() if x.strip(" -•*")][:n_shots]
         if not shots:
             shots = [f"Vertical 9:16 realistic video of real hands using this product: {info['title']}, no text, no faces"]
         import library
@@ -350,8 +376,8 @@ def make_clip(b, i, log):
             groups, dropped = pipeline.split_for_shots(script.splitlines(), len(shots))
             it["flags"] += [f"ตัดบรรทัดออกเพราะยาวเกิน 10 วิของช็อต: {l.split('||')[0].strip()}" for l in dropped]
             shots = shots[:len(groups)]
+        fulls = []
         for k, shot in enumerate(shots):
-            step(f"เจนวิดีโอ ช็อต {k + 1}/{len(shots)} (meta.ai)" + (f" · {model['name']}" if model and model.get("name") else ""))
             full = library.shot_text(shot, model)
             face = library.photo_path(model)
             if face:  # first attached photo = the presenter, second = the product
@@ -374,90 +400,98 @@ def make_clip(b, i, log):
                     full += (f". Off-screen {who} voice-over narration only: no person, face or head ever appears on"
                              " screen, only hands. The narrator speaks Thai language only (natural Bangkok Thai,"
                              f" no English) and says exactly: \"{said}\"")
-            got = meta.gen_video(full, os.path.join(d, "clips"), st.get("prefix") or "Animate: ",
-                                 [face, img] if face and img else (face or img))
-            clips += [g["file"] for g in got[:1]]
+            fulls.append(full)
+        step(f"เจนวิดีโอ {len(fulls)} ช็อต" + (" พร้อมกัน" if meta.PARALLEL_SHOTS and len(fulls) > 1 else "") + " (meta.ai)"
+             + (f" · {model['name']}" if model and model.get("name") else ""))
+        got = meta.gen_videos(fulls, os.path.join(d, "clips"), st.get("prefix") or "Animate: ",
+                              [face, img] if face and img else (face or img))
+        clips += [g["file"] for g in got]
     if not clips:
         raise RuntimeError("ไม่ได้ภาพวิดีโอเลย")
 
-    step("ตัดต่อ: พากย์เสียง + ใส่ซับ + รวมคลิป")
-    lines = [l for l in script.splitlines() if l.strip()]
-    if voice == pipeline.META_VOICE and groups and len(clips) >= len(groups):
-        out, notes2 = pipeline.render_meta(d, clips[:len(groups)], groups, hook, st.get("hl_style") or "keyword",
-                                           st.get("anim", True), st.get("cta", True), st.get("sub") or {}, log,
-                                           presenter=_model_face(st))
-        it["flags"] += notes2
-    else:
-        if voice == pipeline.META_VOICE:
-            if st.get("fallback_voice") == pipeline.META_VOICE:  # "meta voice only": fail rather than narrate with another voice
-                raise RuntimeError("ทำเสียง meta.ai ในช็อตไม่ได้ (ตั้งให้ใช้เสียง meta เท่านั้น)")
-            # no meta shots to speak: narrate with the model's voice, else Google Puck (ElevenLabs billing is broken)
-            mv = None
-            if st.get("model_id"):
-                import library
-                mv = (library.get("model", int(st["model_id"])) or {}).get("voice")
-            voice = st.get("fallback_voice") or mv or "google:Puck"
-            log("ใช้เสียง meta.ai ไม่ได้ในงานนี้ — พากย์ด้วย " + voice + " แทน")
-        out = None
-        for attempt in range(3):  # Gemini's free tier limits requests per minute: wait and retry before falling back
+    def finish():
+        """Voice, subtitles, edit, cover, files: runs on the edit lane while meta.ai already makes the next clip."""
+        nonlocal voice
+        step("ตัดต่อ: พากย์เสียง + ใส่ซับ + รวมคลิป")
+        lines = [l for l in script.splitlines() if l.strip()]
+        if voice == pipeline.META_VOICE and groups and len(clips) >= len(groups):
+            out, notes2 = pipeline.render_meta(d, clips[:len(groups)], groups, hook, st.get("hl_style") or "keyword",
+                                               st.get("anim", True), st.get("cta", True), st.get("sub") or {}, log,
+                                               presenter=_model_face(st))
+            it["flags"] += notes2
+        else:
+            if voice == pipeline.META_VOICE:
+                if st.get("fallback_voice") == pipeline.META_VOICE:  # "meta voice only": fail rather than narrate with another voice
+                    raise RuntimeError("ทำเสียง meta.ai ในช็อตไม่ได้ (ตั้งให้ใช้เสียง meta เท่านั้น)")
+                # no meta shots to speak: narrate with the model's voice, else Google Puck (ElevenLabs billing is broken)
+                mv = None
+                if st.get("model_id"):
+                    import library
+                    mv = (library.get("model", int(st["model_id"])) or {}).get("voice")
+                voice = st.get("fallback_voice") or mv or "google:Puck"
+                log("ใช้เสียง meta.ai ไม่ได้ในงานนี้ — พากย์ด้วย " + voice + " แทน")
+            out = None
+            for attempt in range(3):  # Gemini's free tier limits requests per minute: wait and retry before falling back
+                try:
+                    out = pipeline.render(d, clips, lines, voice, float(st.get("keep_original") or 0), st.get("sub") or {},
+                                          log, st.get("voice_style") or "", hook, st.get("hl_style") or "keyword",
+                                          st.get("anim", True), st.get("cta", True), st.get("story") or "classic",
+                                          st.get("motion", True))
+                    break
+                except RuntimeError as e:
+                    if "โควตา" in str(e) and voice.startswith("google:") and attempt < 2:
+                        log(f"โควตาเสียง Google ชั่วคราวเต็ม — รอ 70 วิแล้วลองใหม่ ({attempt + 1}/2)")
+                        time.sleep(70)
+                        continue
+                    err = e
+                    break
             try:
-                out = pipeline.render(d, clips, lines, voice, float(st.get("keep_original") or 0), st.get("sub") or {},
-                                      log, st.get("voice_style") or "", hook, st.get("hl_style") or "keyword",
-                                      st.get("anim", True), st.get("cta", True), st.get("story") or "classic",
-                                      st.get("motion", True))
-                break
+                if out is None:
+                    raise err
             except RuntimeError as e:
-                if "โควตา" in str(e) and voice.startswith("google:") and attempt < 2:
-                    log(f"โควตาเสียง Google ชั่วคราวเต็ม — รอ 70 วิแล้วลองใหม่ ({attempt + 1}/2)")
-                    time.sleep(70)
-                    continue
-                err = e
-                break
-        try:
-            if out is None:
-                raise err
-        except RuntimeError as e:
-            fb = st.get("fallback_voice")
-            if "โควตา" in str(e) and fb and fb != voice:
-                log("โควตาเสียงเต็ม — สลับไปเสียงสำรอง")
-                it["flags"].append("ใช้เสียงสำรองเพราะโควตาเสียงหลักเต็ม")
-                out = pipeline.render(d, clips, lines, fb, float(st.get("keep_original") or 0), st.get("sub") or {}, log, "",
-                                      hook, st.get("hl_style") or "keyword", st.get("anim", True), st.get("cta", True),
-                                      st.get("story") or "classic", st.get("motion", True))
-            else:
-                raise
+                fb = st.get("fallback_voice")
+                if "โควตา" in str(e) and fb and fb != voice:
+                    log("โควตาเสียงเต็ม — สลับไปเสียงสำรอง")
+                    it["flags"].append("ใช้เสียงสำรองเพราะโควตาเสียงหลักเต็ม")
+                    out = pipeline.render(d, clips, lines, fb, float(st.get("keep_original") or 0), st.get("sub") or {}, log, "",
+                                          hook, st.get("hl_style") or "keyword", st.get("anim", True), st.get("cta", True),
+                                          st.get("story") or "classic", st.get("motion", True))
+                else:
+                    raise
 
-    caption = (s.get("caption") or "").strip()
-    caption, cap_notes = rule_fix(caption)  # no prices/POV in the caption either
-    it["flags"] += [f"แคปชัน: {n}" for n in cap_notes + number_flags(caption, info["title"] + " " + info["description"])]
-    caption += f"\n\n🛒 {it['affiliate']}" if it.get("affiliate") else ""
-    folder = os.path.join(BATCHES, b["id"])
-    base = f"{i + 1:03d}_{_safe(info['title'])}"
-    shutil.copyfile(out, os.path.join(folder, base + ".mp4"))
-    extra = {}
-    try:  # high-CTR cover: clean product frame + proof card + big headline (uploaded as the Reel cover)
-        import cover
-        lab, val = cover.proof(info, it.get("sold") or "")
-        cover.make(os.path.join(folder, base + "_cover.jpg"), cover.frame_for(d), hook, lab, val,
-                   os.path.join(d, "product.jpg"))
-        extra["cover"] = base + "_cover.jpg"
-    except Exception as e:
-        it["flags"].append(f"ทำภาพปกไม่ได้: {e}")
-    if st.get("ab3") and len(hooks) > 1:
-        # A/B/C: same voice and footage, only the headline differs (one overlay pass each).
-        for tag, h in zip("BC", hooks[1:3]):
-            step(f"ทำเวอร์ชันพาดหัว {tag}")
-            o = pipeline.compose(d, f"final_{tag}.mp4", h, st.get("hl_style") or "keyword", st.get("anim", True),
-                                 st.get("cta", True), 0.0 if groups else float(st.get("keep_original") or 0),
-                                 st.get("sub") or {}, log)
-            shutil.copyfile(o, os.path.join(folder, f"{base}_{tag}.mp4"))
-            extra[f"video_{tag.lower()}"] = f"{base}_{tag}.mp4"
-    open(os.path.join(folder, base + ".txt"), "w", encoding="utf-8").write(caption)
-    it.update(video=base + ".mp4", caption_file=base + ".txt", caption=caption, status="เสร็จ", error="", **extra)
-    if it.get("catalog"):
-        import catalog
-        catalog.clip_done(it["catalog"], job, os.path.join(b["id"], base + ".mp4"))
+        caption = (s.get("caption") or "").strip()
+        caption, cap_notes = rule_fix(caption)  # no prices/POV in the caption either
+        it["flags"] += [f"แคปชัน: {n}" for n in cap_notes + number_flags(caption, info["title"] + " " + info["description"])]
+        caption += f"\n\n🛒 {it['affiliate']}" if it.get("affiliate") else ""
+        folder = os.path.join(BATCHES, b["id"])
+        base = f"{i + 1:03d}_{_safe(info['title'])}"
+        shutil.copyfile(out, os.path.join(folder, base + ".mp4"))
+        extra = {}
+        try:  # high-CTR cover: clean product frame + proof card + big headline (uploaded as the Reel cover)
+            import cover
+            lab, val = cover.proof(info, it.get("sold") or "")
+            cover.make(os.path.join(folder, base + "_cover.jpg"), cover.frame_for(d), hook, lab, val,
+                       os.path.join(d, "product.jpg"))
+            extra["cover"] = base + "_cover.jpg"
+        except Exception as e:
+            it["flags"].append(f"ทำภาพปกไม่ได้: {e}")
+        if st.get("ab3") and len(hooks) > 1:
+            # A/B/C: same voice and footage, only the headline differs (one overlay pass each).
+            for tag, h in zip("BC", hooks[1:3]):
+                step(f"ทำเวอร์ชันพาดหัว {tag}")
+                o = pipeline.compose(d, f"final_{tag}.mp4", h, st.get("hl_style") or "keyword", st.get("anim", True),
+                                     st.get("cta", True), 0.0 if groups else float(st.get("keep_original") or 0),
+                                     st.get("sub") or {}, log)
+                shutil.copyfile(o, os.path.join(folder, f"{base}_{tag}.mp4"))
+                extra[f"video_{tag.lower()}"] = f"{base}_{tag}.mp4"
+        open(os.path.join(folder, base + ".txt"), "w", encoding="utf-8").write(caption)
+        it.update(video=base + ".mp4", caption_file=base + ".txt", caption=caption, status="เสร็จ", error="", **extra)
+        if it.get("catalog"):
+            import catalog
+            catalog.clip_done(it["catalog"], job, os.path.join(b["id"], base + ".mp4"))
 
+
+    return finish
 
 def _voice(st):
     """Form voice, unless the chosen model has its own (a male model gets a male narrator)."""
@@ -487,26 +521,40 @@ def run(bid, log=print):
     b = load(bid)
     b.pop("paused", None)
     save(b)
-    todo = [i for i, it in enumerate(b["items"]) if it["status"] != "เสร็จ"]
+    todo = [i for i, it in enumerate(b["items"]) if it["status"] not in ("เสร็จ", "ข้าม")]  # ข้าม = dropped by the user
+    edits = []
+
+    def failed(i, e):
+        msg = str(e)
+        b["items"][i].update(status="ไม่สำเร็จ", error=msg[:400])
+        log(f"[{i + 1}] ไม่สำเร็จ: {msg[:200]}")
+        if "ยืนยันว่าไม่ใช่บอต" in msg or "ล็อกอิน" in msg or "เต็มโควตา" in msg:
+            b["paused"] = msg  # needs the user (CAPTCHA/login) or a new day (meta.ai quota); stop instead of failing every item
+
+    def edit(i, finish):
+        try:
+            finish()
+            log(f"[{i + 1}/{len(b['items'])}] เสร็จ ✓ {b['items'][i].get('video', '')}")
+        except InterruptedError:
+            b["items"][i]["status"] = "หยุด"
+        except Exception as e:
+            failed(i, e)
+        save(b)
+        write_manifest(b)
+
     for n, i in enumerate(todo):
-        if bid in STOP:
+        if bid in STOP or b.get("paused"):
             break
         try:
-            make_clip(b, i, log)
-            log(f"[{i + 1}/{len(b['items'])}] เสร็จ ✓ {b['items'][i].get('video', '')}")
+            finish = make_clip(b, i, log)  # script + meta.ai shots (clip lane)
+            b["items"][i]["status"] = "รอตัดต่อ"
+            edits.append(EDIT.submit(edit, i, finish))  # voice + edit (edit lane), meanwhile the next product starts
         except InterruptedError:
             b["items"][i]["status"] = "หยุด"
             save(b)
             break
         except Exception as e:
-            msg = str(e)
-            b["items"][i].update(status="ไม่สำเร็จ", error=msg[:400])
-            log(f"[{i + 1}] ไม่สำเร็จ: {msg[:200]}")
-            if "ยืนยันว่าไม่ใช่บอต" in msg or "ล็อกอิน" in msg or "เต็มโควตา" in msg:
-                b["paused"] = msg  # needs the user (CAPTCHA/login) or a new day (meta.ai quota); stop instead of failing every item
-                save(b)
-                write_manifest(b)
-                break
+            failed(i, e)
         save(b)
         write_manifest(b)
         if BETWEEN and n < len(todo) - 1:
@@ -514,13 +562,18 @@ def run(bid, log=print):
                 BETWEEN(log)  # set by app.py: post cart-link comments that came due while this clip was made
             except Exception as e:
                 log(f"คอมเมนต์ลิงก์ระหว่างทำคลิปไม่สำเร็จ: {e}")
-        if n < len(todo) - 1 and bid not in STOP:
+        it = b["items"][i]
+        if n < len(todo) - 1 and bid not in STOP and not (it.get("catalog") and it.get("affiliate")):
             wait = random.randint(25, 60)  # spacing between products keeps Shopee's bot check calm
-            log(f"พัก {wait} วินาทีก่อนสินค้าถัดไป")
+            log(f"พัก {wait} วินาทีก่อนสินค้าถัดไป")  # (stock products never open Shopee here: no wait)
             for _ in range(wait):
                 if bid in STOP:
                     break
                 time.sleep(1)
+    if edits:
+        log("รอตัดต่อคลิปสุดท้ายให้เสร็จ")
+    for f in edits:
+        f.result()
     meta.PROGRESS = None
     b = load(bid)
     write_manifest(b)

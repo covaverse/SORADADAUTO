@@ -18,6 +18,15 @@ STYLES = [
     {"key": "bow_modest", "label": "น้องโบว์ · ชุดชั้นใน (ทาบบนเสื้อ)", "page_id": 7,
      "desc": "ชุดชั้นใน/กางเกงใน ถือทาบบนเสื้อยืด — เพจโบว์ป้ายยา"},
     {"key": "hands", "label": "มือล้วน · เสียงทั่วไป", "page_id": 1, "desc": "เห็นแค่มือ เสียงพากย์มาตรฐาน"},
+    # makeover reels (docs/reel-styles-makeover.md): home/garden products, page 5 บ้านสวยด้วยมือเรา
+    {"key": "reno_makeover", "label": "แปลงร่างพื้นที่ (ก่อน-หลัง)", "page_id": 5,
+     "desc": "คนลงมือแต่งมุมบ้าน/สวน กล้องนิ่ง แบบไทม์แลปส์ 5 ช็อต — เพจบ้านสวยด้วยมือเรา"},
+    {"key": "reno_character", "label": "ยายแปลงร่างสวน (ตัวละคร)", "page_id": 5,
+     "desc": "เปิดด้วยฉากขำ ตัวละครยายลงมือแต่งพื้นที่ 5 ช็อต — เพจบ้านสวยด้วยมือเรา"},
+    {"key": "reno_oneshot", "label": "ช็อตเดียว 10 วิ (จัดวาง/ติดตั้ง)", "page_id": 5,
+     "desc": "ช็อตเดียวเห็นสินค้าชิ้นใหญ่ขนาดจริง เสียงผู้หญิงพูดให้ข้อมูล — เพจบ้านสวยด้วยมือเรา"},
+    {"key": "reno_timelapse", "label": "ไทม์แลปส์จากห้องว่าง", "page_id": 5,
+     "desc": "ไม่มีคน ช็อตเดียวต่อเนื่อง จากที่ว่างจนติดตั้งเสร็จ เปิดไฟตอนค่ำ — เพจบ้านสวยด้วยมือเรา"},
 ]
 STYLE = {s["key"]: s for s in STYLES}
 TIMES = ["08:30", "12:00", "15:30", "19:00", "21:30"]  # 5 posts a day per page (2026-12-02; was 12:00, 19:00)
@@ -67,7 +76,7 @@ def listing():
     return {"ready": by(catalog.S_OK), "fetching": by(catalog.S_NEW), "failed": by(catalog.S_FAIL)}
 
 
-def make(style, n=0, ids=None, angles=1):
+def make(style, n=0, ids=None, angles=1, angle=None):
     """Batch from stock: the given ids, else the n oldest ready products (first in, first out)."""
     s = STYLE.get(style)
     if not s:
@@ -80,7 +89,9 @@ def make(style, n=0, ids=None, angles=1):
         raise ValueError("ยังไม่มีสินค้าพร้อมในสต็อก — เติมสต็อกก่อน")
     settings = dict(PRESETS[style], page_id=s["page_id"], style=style)
     b = catalog.to_batch(ids, settings, f"{s['label']} · {dt.datetime.now():%d/%m %H:%M}")
-    if angles and angles != 1:
+    if angle:  # one story type picked on the home page, for any clip style
+        b = with_angles(b, [angle])
+    elif angles and angles != 1:
         b = with_angles(b, angles)
     return b
 
@@ -94,7 +105,12 @@ def with_angles(b, angles):
     items = []
     for it in b["items"]:
         for a in names:
-            items.append({**it, "st": {"angle": a, "hook": meta.ANGLE_HOOKS[a]}, "angle": a})
+            st = {"angle": a, "hook": meta.ANGLE_HOOKS[a]}
+            if a in meta.SHOT_BLOCKS:  # makeover-type stories exist only as fast scripts with their own shots
+                st["story"] = "fast"
+            if a in meta.ANGLE_SECONDS:
+                st["seconds"] = meta.ANGLE_SECONDS[a]
+            items.append({**it, "st": st, "angle": a})
     b["items"] = items
     auto.save(b)
     return b
@@ -186,3 +202,59 @@ def schedule(bid, page_id, times=None, idxs=None):
         c.close()
         ids += new
     return ids
+
+
+# ---------- stock page (/stock): every product with where it stands, plus the counts ----------
+# One stage per product, in the order work flows: waiting to fetch → ready → in a clip batch → clip made →
+# scheduled → posted. "skipped" and "can't fetch" sit apart.
+STAGES = [("fetch", "รอดึงข้อมูล"), ("ready", "พร้อมทำคลิป"), ("making", "อยู่ในคิวทำคลิป"), ("made", "ทำคลิปแล้ว"),
+          ("sched", "ตั้งเวลาโพสต์แล้ว"), ("posted", "โพสต์แล้ว"), ("failed", "ดึงไม่ได้"), ("skip", "ข้าม")]
+
+
+def overview():
+    c = _db()
+    pages = {r["id"]: r["fb_name"] or r["name"] for r in c.execute("SELECT id, name, fb_name FROM pages")}
+    last = {}  # newest post per product
+    for r in c.execute("SELECT catalog, page_id, when_at, status, fb_url, posted_at FROM posts "
+                       "WHERE catalog IS NOT NULL ORDER BY id"):
+        last[r["catalog"]] = dict(r)
+    now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    rows = []
+    for r in c.execute("SELECT id, title, shop_name, status, rating, sold, sold_text, commission, commission_num, "
+                       "commission_rate, price_text, batch, added_at, fetched_at, error, has_video, category FROM products"):
+        r = dict(r)
+        path = [x for x in (r.pop("category") or "").split(" > ") if x]
+        r["cat"] = path[1] if len(path) > 1 else (path[0] if path else "")  # level 2 splits household goods usefully
+        r["cat_path"] = " > ".join(path)
+        p = last.get(r["id"])
+        s = r["status"]
+        if s == catalog.S_NEW:
+            stage = "fetch"
+        elif s in (catalog.S_FAIL, catalog.S_BAD):
+            stage = "failed"
+        elif s == catalog.S_SKIP:
+            stage = "skip"
+        elif p and p["status"] in (posts.P_DONE, posts.P_CHECK) or (p and p["status"] == posts.P_SCHED and (p["when_at"] or "") <= now):
+            stage = "posted"
+        elif p and p["status"] in (posts.P_SCHED, posts.P_WAIT):
+            stage = "sched"
+        elif s in (catalog.S_CLIP, catalog.S_POST):
+            stage = "made"
+        elif r["batch"]:
+            stage = "making"
+        else:
+            stage = "ready"
+        img = os.path.join(catalog.folder(r["id"]), "product.jpg")
+        rows.append({**r, "stage": stage, "img": f"/catalogfiles/{r['id']}/product.jpg" if os.path.exists(img) else "",
+                     "page": pages.get((p or {}).get("page_id") or 0, "") if p else "",
+                     "when": (p or {}).get("when_at") or "", "post_status": (p or {}).get("status") or "",
+                     "fb_url": (p or {}).get("fb_url") or "",
+                     "shopee": f"https://shopee.co.th/product/{r['id'].replace('_', '/')}"})
+    counts = {k: sum(1 for r in rows if r["stage"] == k) for k, _ in STAGES}
+    by_page = {}
+    for r in rows:
+        if r["page"] and r["stage"] in ("sched", "posted"):
+            by_page.setdefault(r["page"], {"sched": 0, "posted": 0})[r["stage"]] += 1
+    return {"rows": rows, "counts": counts, "total": len(rows), "stages": STAGES, "by_page": by_page,
+            "fetching": {"running": catalog.STATE.get("running"), "paused": catalog.STATE.get("paused"),
+                         "log": catalog.STATE.get("log", [])[-3:]}}
