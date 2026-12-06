@@ -21,13 +21,13 @@ def _tab1(url=None):
     for p in ctx.pages:
         if not p.is_closed() and "facebook.com" in p.url and "login" not in p.url:
             if url:
-                p.goto(url, wait_until="domcontentloaded")
+                _goto(p, url)
             return p
     # no Facebook tab open: reuse an Affiliate tab for Affiliate pages instead of leaving a new one behind each time
     aff = "https://affiliate.shopee.co.th/"
     p = next((x for x in ctx.pages if not x.is_closed() and x.url.startswith(aff)), None) if (url or "").startswith(aff) else None
     p = p or ctx.new_page()
-    p.goto(url or "https://www.facebook.com/", wait_until="domcontentloaded")
+    _goto(p, url or "https://www.facebook.com/")
     return p
 
 
@@ -124,12 +124,36 @@ ALL_PROFILES = _any("See all profiles", "ดูโปรไฟล์ทั้ง
 COMMISSION = ("Commission eligible", "มีสิทธิ์รับค่าคอมมิชชั่น")
 
 
-def _goto(p, url, tries=3):
-    """goto that survives Facebook redirecting mid-load ("interrupted by another navigation")."""
+def _leave_ok(p):
+    """One dialog handler per tab: say yes to "Leave page?" from a half-made post (we only leave on purpose).
+    Without a handler Playwright dismisses it, the navigation is cancelled and goto times out."""
+    if getattr(p, "_ac_dialogs", False):
+        return
+    p.on("dialog", lambda d: d.accept())
+    p._ac_dialogs = True
+
+
+def _same_page(a, b):
+    from urllib.parse import urlsplit
+    a, b = urlsplit(a), urlsplit(b)
+    return a.netloc == b.netloc and a.path.rstrip("/") == b.path.rstrip("/")
+
+
+def _goto(p, url, tries=3, timeout=60000):
+    """goto that survives Facebook redirecting mid-load ("interrupted by another navigation", e.g. home -> /?_ps=1,
+    6 Dec 2026 comment failure) and a slow home page while meta.ai renders in the same Chrome (30 s timeouts)."""
+    _leave_ok(p)
     for i in range(tries):
         try:
-            return p.goto(url, wait_until="domcontentloaded")
-        except Exception:
+            return p.goto(url, wait_until="domcontentloaded", timeout=timeout)
+        except Exception as e:
+            m = re.search(r'interrupted by another navigation to "([^"]+)"', str(e))
+            if m and _same_page(m.group(1), url):  # Facebook only added a query (/?_ps=1): that page is the one we want
+                try:
+                    p.wait_for_load_state("domcontentloaded", timeout=timeout)
+                    return None
+                except Exception:
+                    pass
             if i == tries - 1:
                 raise
             time.sleep(3)
@@ -157,18 +181,11 @@ def post_reel(video, caption, product_link, link_name="", when=None, ai_label=Tr
     product (Add product → URL must be the s.shopee.co.th affiliate link; full product URLs are refused),
     optionally schedule it (when = datetime), then press Post/Schedule. dry_run stops just before that."""
     p = _tab()
-    p.on("dialog", lambda d: d.accept())  # "leave page?" from an unfinished draft
+    _leave_ok(p)  # "leave page?" from an unfinished draft
     if page:
         switch_profile(page, log)
     log("เปิดหน้าสร้าง Reel")
-    for i in range(3):  # a reel page left open can redirect mid-load ("interrupted by another navigation")
-        try:
-            p.goto(CREATE, wait_until="domcontentloaded")
-            break
-        except Exception:
-            if i == 2:
-                raise
-            time.sleep(3)
+    _goto(p, CREATE)  # a reel page left open can redirect mid-load ("interrupted by another navigation")
     p.bring_to_front()
     if "login" in p.url:
         raise RuntimeError("Facebook หลุดล็อกอิน — กดปุ่มล็อกอิน Facebook ก่อน")
@@ -411,17 +428,17 @@ def check_cart(caption, tries=3, log=print):
     first = caption.strip().split("\n")[0][:25]
     p = _tab()
     # /me/reels always opens the main page; profile.php resolves to the profile we're acting as now
-    p.goto("https://www.facebook.com/profile.php", wait_until="domcontentloaded")
+    _goto(p, "https://www.facebook.com/profile.php")
     time.sleep(3)
     base = p.url.split("#")[0]
     reels = base + "&sk=reels_tab" if "profile.php" in base else base.split("?")[0].rstrip("/") + "/reels/"
     for n in range(tries):
-        p.goto(reels, wait_until="domcontentloaded")
+        _goto(p, reels)
         time.sleep(6)
         links = p.evaluate("""() => [...new Set([...document.querySelectorAll('a[href*="/reel/"]')]
             .map(a => a.href.split('?')[0]).filter(h => /reel.[0-9]+/.test(h)))].slice(0, 4)""")
         for url in links:
-            p.goto(url, wait_until="domcontentloaded")
+            _goto(p, url)
             time.sleep(6)
             t = p.evaluate("() => document.body.innerText")
             if first in t:
@@ -439,7 +456,7 @@ def comment_link(url, text, page=None, log=print):
     if page:
         switch_profile(page, log)
     p = _tab()
-    p.goto(url, wait_until="domcontentloaded")
+    _goto(p, url)
     _ensure_english(p)
     box = None
     for n in range(20):
