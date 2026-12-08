@@ -161,7 +161,7 @@ class Tone(Tmp):
         self.assertEqual(L.load("drama_kdrama")["audio"]["tone"], "soft")
         self.assertEqual(L.load("drama_horror")["audio"]["tone"], "horror")
         self.assertIsNone(L.load("drama_palace")["audio"].get("tone"))          # the drama default
-        self.assertEqual(L.load("drama_kdrama")["cuts"]["sfx_gain"], -16)
+        self.assertEqual(L.load("drama_kdrama")["cuts"]["sfx_gain"], -20)  # 9 Dec: the owner's quieter transitions
 
 
 class LibraryPage(Tmp):

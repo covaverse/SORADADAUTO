@@ -808,14 +808,25 @@ def db(x):
     return 10 ** (x / 20.0)
 
 
-def duck_curve(dialog, depth_db=-9.0, attack=0.08, release=0.45, thr=0.02):
-    """Per-sample gain for the music: depth_db while someone speaks, 0 dB otherwise (smoothed)."""
+def duck_curve(dialog, depth_db=-9.0, attack=0.08, release=0.45, thr=0.02, hold=0.0, lead=0.0):
+    """Per-sample gain for the music: depth_db while someone speaks, 0 dB otherwise (smoothed). hold: gaps in the
+    speech shorter than this many seconds count as speech (no swell between words); lead: the dip starts this long
+    before a line (the whole track is known, so the first syllable is never under the music)."""
     mono = np.abs(dialog).mean(axis=1) if dialog.ndim == 2 else np.abs(dialog)
     hop = int(0.02 * SR)
     m = len(mono) // hop
     env = mono[: m * hop].reshape(m, hop).max(axis=1)
     speak = (env > thr * max(1e-4, float(np.percentile(env, 99)))).astype(np.float32)
-    # hold gaps shorter than 0.25 s
+    return duck_gain(speak, len(mono), depth_db, attack, release, hold, lead)
+
+
+def duck_gain(speak, n, depth_db, attack=0.08, release=0.45, hold=0.0, lead=0.0):
+    """Per-sample gain (n samples) from a speech mask of 20 ms frames: depth_db where someone speaks, smoothed with
+    these attack and release times (s); gaps under `hold` s filled and each line dipped for `lead` s early."""
+    hop = int(0.02 * SR)
+    m = len(speak)
+    if hold > 0 or lead > 0:
+        speak = _held(speak, int(round(hold / 0.02)), int(round(lead / 0.02)))
     g = np.ones(m, np.float32)
     target = np.where(speak > 0, db(depth_db), 1.0)
     a_c, r_c = np.exp(-0.02 / attack), np.exp(-0.02 / release)
@@ -824,7 +835,47 @@ def duck_curve(dialog, depth_db=-9.0, attack=0.08, release=0.45, thr=0.02):
         c = a_c if target[i] < cur else r_c
         cur = c * cur + (1 - c) * target[i]
         g[i] = cur
-    return np.repeat(g, hop)[: len(mono)] if m else np.ones(len(mono), np.float32)
+    return np.repeat(g, hop)[:n] if m else np.ones(n, np.float32)
+
+
+def speech_frames(dialog, floor, win=0.05, min_run=0.1):
+    """1 for each 20 ms frame where the dialogue is louder than `floor` LUFS (K-weighted, over `win` s around the
+    frame) for at least `min_run` s on end, else 0. Against the clip's own speech level, the room tone of a generated
+    shot (about 15 LU under its voices, with short spikes) is not taken for speech, as a peak threshold takes it."""
+    hop, w = int(0.02 * SR), max(1, int(win * SR))
+    p = kweight(dialog).astype(np.float64) ** 2
+    p = p.sum(axis=1) if p.ndim == 2 else p
+    m = len(p) // hop
+    c = np.concatenate([[0.0], np.cumsum(p)])
+    a = np.clip(np.arange(m) * hop + hop // 2 - w // 2, 0, len(p))
+    b = np.clip(a + w, 0, len(p))
+    lv = -0.691 + 10 * np.log10((c[b] - c[a]) / np.maximum(b - a, 1) + 1e-12)
+    on = lv > floor
+    k = int(round(min_run / 0.02))
+    if k > 1 and on.any():
+        edge = np.diff(np.concatenate([[0], on.astype(np.int8), [0]]))
+        for a0, b0 in zip(np.flatnonzero(edge == 1), np.flatnonzero(edge == -1)):
+            if b0 - a0 < k:
+                on[a0:b0] = False
+    return on.astype(np.float32)
+
+
+def _held(on, gap, lead):
+    """A 0/1 frame mask with its off-runs shorter than `gap` frames between two on-runs filled, then every on-run
+    started `lead` frames early."""
+    on = on.astype(bool).copy()
+    idx = np.flatnonzero(on)
+    if len(idx) and gap > 0:
+        holes = np.flatnonzero(np.diff(idx) > 1)
+        for k in holes:
+            a, b = idx[k] + 1, idx[k + 1]
+            if b - a < gap:
+                on[a:b] = True
+    if lead > 0 and on.any():
+        starts = np.flatnonzero(on[1:] & ~on[:-1]) + 1
+        for a in starts:
+            on[max(0, a - lead):a] = True
+    return on.astype(np.float32)
 
 
 def place(track, clip, at, gain_db=0.0):
@@ -836,6 +887,182 @@ def place(track, clip, at, gain_db=0.0):
         return
     clip = clip[: len(track) - i]
     track[i:i + len(clip)] += clip * db(gain_db)
+
+
+# ---------- loud and bright as the ear hears it (ITU-R BS.1770: K-weighting, momentary 400 ms loudness) ----------
+# On 9 Dec the owner found the opening of ร่มคันเดียวของประธาน "แสบหู": a chime at the hook carried the -8 dB its look
+# had set for an impact, and its 2-8 kHz band (where the ear is most sensitive) stood 10-15 dB over the words'. An
+# effect's level by RMS (_heard) does not see that, so a look with audio.fx_ear measures every effect against the
+# clip's own speech and keeps it under the ceilings below (tame).
+_K1 = ((1.53512485958697, -2.69169618940638, 1.19839281085285), (1.0, -1.69065929318241, 0.73248077421585))
+_K2 = ((1.0, -2.0, 1.0), (1.0, -1.99004745483398, 0.99007225036621))
+
+
+def _biquad_mag(ba, f):
+    (b0, b1, b2), (a0, a1, a2) = ba
+    z = np.exp(-2j * np.pi * f / SR)
+    return np.abs((b0 + b1 * z + b2 * z * z) / (a0 + a1 * z + a2 * z * z))
+
+
+def _spectral(x, shape):
+    """x ([n] or [n,2]) through a zero-phase filter whose gain at each frequency is shape(f); padded so nothing
+    wraps round from the end to the start."""
+    if len(x) < 2:
+        return np.asarray(x, np.float32)
+    pad = int(0.1 * SR)
+    y = np.pad(x, ((pad, pad), (0, 0)) if x.ndim == 2 else (pad, pad))
+    X = np.fft.rfft(y, axis=0)
+    h = shape(np.fft.rfftfreq(len(y), 1 / SR))
+    X *= h[:, None] if y.ndim == 2 else h
+    return np.fft.irfft(X, len(y), axis=0)[pad:pad + len(x)].astype(np.float32)
+
+
+def kweight(x):
+    """x as BS.1770 weighs it: low end rolled off, +4 dB above ~1.5 kHz."""
+    return _spectral(x, lambda f: _biquad_mag(_K1, f) * _biquad_mag(_K2, f))
+
+
+def band(x, lo, hi):
+    """What x has between lo and hi Hz (a measuring band; sharp edges)."""
+    return _spectral(x, lambda f: ((f >= lo) & (f <= hi)).astype(np.float64))
+
+
+def momentary(x, kw=True):
+    """Loudness every 100 ms over 400 ms windows (LUFS-M) of [n,2] or mono audio, K-weighted first unless kw is
+    False. A sound shorter than a window counts over the whole window, as the ear hears a click."""
+    y = kweight(x) if kw else x
+    p = y.astype(np.float64) ** 2
+    p = p.sum(axis=1) if p.ndim == 2 else p
+    w, h = int(0.4 * SR), int(0.1 * SR)
+    if len(p) < w:
+        p = np.pad(p, (0, w - len(p)))
+    c = np.concatenate([[0.0], np.cumsum(p)])
+    i = np.arange(0, len(p) - w + 1, h)
+    return -0.691 + 10 * np.log10(np.maximum((c[i + w] - c[i]) / w, 1e-12))
+
+
+def _gated(m):
+    """BS.1770 integrated loudness of momentary values (absolute gate -70, relative gate -10 LU)."""
+    m = m[m > -70]
+    if not len(m):
+        return -70.0
+    g = 10 * np.log10(np.mean(10 ** (m / 10))) - 10
+    m = m[m > g]
+    return float(10 * np.log10(np.mean(10 ** (m / 10))))
+
+
+BRIGHT_BAND = (2000.0, 8000.0)  # where a chime or a click stings
+
+
+def bright(x):
+    """Momentary level of x's 2-8 kHz band, every 100 ms."""
+    return momentary(band(x, *BRIGHT_BAND), kw=False)
+
+
+def speech_ref(dlg):
+    """(D, Db) of the dialogue track: the median momentary loudness where someone speaks (the windows within 10 LU of
+    its integrated loudness) and the median of its 2-8 kHz band there. (-18, -30) when nobody speaks."""
+    if dlg is None or len(dlg) < int(0.4 * SR):
+        return -18.0, -30.0
+    m = momentary(dlg)
+    on = m > max(-60.0, _gated(m) - 10)
+    if on.sum() < 5:
+        return -18.0, -30.0
+    return round(float(np.median(m[on])), 2), round(float(np.median(bright(dlg)[on])), 2)
+
+
+# how loud an effect may be against the speech (LU under its median D) and how bright (dB under its 2-8 kHz band
+# Db): hits may come close to the words, transitions and sparkles stay well under them
+FX_CEIL = {"impact": (-4, -3), "boom": (-4, -3), "stinger": (-6, -3), "gong": (-6, -3), "taiko": (-6, -3),
+           "kungfu": (-8, -3), "thunder": (-8, -3), "heartbeat": (-8, -3), "boing": (-10, -3), "comedy": (-10, -3),
+           "sword": (-10, -4), "scratch": (-12, -4), "riser": (-12, -4), "whoosh": (-14, -4), "swoosh": (-14, -4),
+           "whoosh_down": (-14, -4), "ting": (-14, -6), "shutter": (-14, -6), "pop": (-14, -6), "flash": (-14, -6),
+           "glitch": (-14, -6), "sparkle": (-16, -6), "tick": (-16, -6), "door": (-12, -3), "cup": (-16, -6),
+           "paper": (-18, -6), "cloth": (-20, -6)}
+FX_CEIL_DEFAULT = (-10, -3)
+SHARP = {"sparkle", "tick", "ting", "shutter", "pop", "flash", "glitch", "cup"}  # also lose what is above 10 kHz
+SHELF_HZ, SHELF_MAX = 2500.0, 12.0
+
+
+def soften(x, gain_db, lowpass=None):
+    """x with everything above ~SHELF_HZ lowered by gain_db (a gentle high shelf), and above `lowpass` Hz rolled off."""
+    g = db(gain_db)
+
+    def shape(f):
+        s = (f / SHELF_HZ) ** 2
+        h = 1.0 + (g - 1.0) * s / (1.0 + s)
+        if lowpass:
+            h = h / np.sqrt(1.0 + (f / lowpass) ** 8)
+        return h
+
+    return _spectral(x, shape)
+
+
+def tame(clip, name, gain_db, ref):
+    """An effect at its look's gain, kept within its FX_CEIL against the speech ref (D, Db): its 2-8 kHz band lowered
+    with a high shelf (at most SHELF_MAX dB; the sharp ones also lose what is above 10 kHz), then the whole effect
+    lowered as far as it is still over either ceiling. Never made louder than the look set it.
+    Returns (clip, {"m": loudness, "hb": 2-8 kHz level, "cut": dB, "shelf": dB})."""
+    x = (np.asarray(clip, np.float32) * db(gain_db)).astype(np.float32)
+    if not len(x) or not np.any(x):
+        return x, {"m": -70.0, "hb": -70.0, "cut": 0.0, "shelf": 0.0}
+    D, Db = ref
+    lu, br = FX_CEIL.get(name, FX_CEIL_DEFAULT)
+    hb = float(bright(x).max())
+    shelf = -min(SHELF_MAX, max(0.0, hb - (Db + br)))
+    if shelf < -0.05 or name in SHARP:
+        x = soften(x, shelf, 10000.0 if name in SHARP else None)
+        hb = float(bright(x).max())
+    m = float(momentary(x).max())
+    cut = min(0.0, (D + lu) - m, (Db + br) - hb)
+    if cut < 0:
+        x = (x * db(cut)).astype(np.float32)
+    return x, {"m": round(m + cut, 2), "hb": round(hb + cut, 2), "cut": round(cut, 2), "shelf": round(shelf, 2)}
+
+
+WORDS_BAND = (1000.0, 4000.0)  # where sung words and spoken words meet
+
+
+def words_band(x, lo=WORDS_BAND[0], hi=WORDS_BAND[1]):
+    """(mid, rest) of x: its lo-hi Hz part through a smooth zero-phase band-pass (2nd-order slopes), and the rest,
+    so mid + rest == x. Lowering mid makes room for the words without thinning the rest of a song."""
+    x = np.asarray(x, np.float32)
+
+    def shape(f):
+        return (f / lo) ** 2 / np.sqrt(1 + (f / lo) ** 4) / np.sqrt(1 + (f / hi) ** 4)
+
+    mid = _spectral(x, shape)
+    return mid, (x - mid).astype(np.float32)
+
+
+def level_to(x, target, win=3.0, lo=-12.0, hi=6.0):
+    """x brought to `target` LUFS (integrated) and then ridden like a fader around it: its short-term loudness (win s)
+    followed by a slow gain, at most `hi` dB up (a quiet verse) and `lo` dB down (a loud chorus), so a bed never
+    rises over the lines. A silent stretch keeps the gain it had."""
+    x = np.asarray(x, np.float32)
+    if len(x) < int(0.4 * SR):
+        return x
+    m = momentary(x)
+    whole = _gated(m)
+    if whole <= -70:
+        return x
+    p = 10 ** (m / 10)
+    k = max(1, int(round(win / 0.1)))
+    c = np.concatenate([[0.0], np.cumsum(np.pad(p, (k // 2, k - 1 - k // 2), mode="edge"))])
+    st = 10 * np.log10(np.maximum((c[k:] - c[:-k]) / k, 1e-12))
+    g = (target - whole) + np.clip(whole - st, lo, hi)
+    quiet = st < whole - 30
+    for i in range(len(g)):  # silence holds the gain of what came before (or of the first sound)
+        if quiet[i]:
+            g[i] = g[i - 1] if i else g[np.argmax(~quiet)]
+    a = np.exp(-0.1 / 1.0)  # a ~1 s glide, run forward and back so it neither lags nor leads the song
+    for i in range(1, len(g)):
+        g[i] = a * g[i - 1] + (1 - a) * g[i]
+    for i in range(len(g) - 2, -1, -1):
+        g[i] = a * g[i + 1] + (1 - a) * g[i]
+    t = np.arange(len(g)) * 0.1 + 0.2  # each 400 ms window's centre
+    gs = np.interp(np.arange(len(x)) / SR, t, g).astype(np.float32)
+    return (x * db(gs)[:, None] if x.ndim == 2 else x * db(gs)).astype(np.float32)
 
 
 def _ln_json(err):

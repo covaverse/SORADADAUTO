@@ -1,10 +1,12 @@
 """Licensed vocal songs (app/songs/): the owner's Korean and Chinese songs, their licences, and where an edit may use
 one.
 
-A song with words never plays under dialogue (it would fight the actors' lines): an episode uses one only where nobody
-speaks, the cliffhanger freeze and the end card, from the song's hook, like the OST that rolls in at the end of a
-drama episode. CC BY songs must be credited where the video is posted, so an edit that uses a song lists the song's
-credit line (cutlist and report "credits"), and the episode's caption carries it (with_credits).
+An episode's song rolls in loud only where nobody speaks: the cliffhanger freeze and the end card, from a sung line,
+like the OST at the end of a drama episode. A look with audio.song.bed also plays the same song thin under the whole
+episode (the owner's choice, 9 Dec 2026): at least 18 LU under the words and with its 1-4 kHz band lowered under
+speech, coming up only in the pauses (render.song_bed_track); the ending then starts on a line the bed has not
+played (hook_at's `after`). CC BY songs must be credited where the video is posted, so an edit that uses a song lists
+the song's credit line (cutlist and report "credits"), and the episode's caption carries it (with_credits).
 
 app/songs/songs.json (git-ignored with the files, like app/sfx):
   {"songs": [{"id", "file" (relative to app/songs), "title", "artist", "lang" (ko, zh), "mood": [...],
@@ -208,12 +210,13 @@ def vocals_of(s, cache_dir, model=None):
     return lines
 
 
-def sung_start(lines, e, length, dur, hop=HOP):
+def sung_start(lines, e, length, dur, hop=HOP, after=0.0):
     """Seconds where a `length`-second excerpt with the most singing starts, or None: on a sung line's start (past the
     song's first 8% and early enough to end before its last half second), an excerpt sung nearly all through (85%,
     the breaths between lines aside) over one sung for most of it (60%; less is not taken), then the one with the
     most voice-band power `e` (a chorus over a verse), moved back to the quietest hop of the 0.8 s before it: the
-    breath before the line."""
+    breath before the line. `after`: on a line from there on when one will do (what a song bed has not played yet),
+    else on any line."""
     if not lines or not len(e):
         return None
     m = len(e)
@@ -221,31 +224,37 @@ def sung_start(lines, e, length, dur, hop=HOP):
     for a, b in lines:
         sung[max(0, int(a / hop)):max(0, min(m, int(np.ceil(b / hop))))] = True
     w = max(1, int(round(length / hop)))
-    best = None
-    for a, _ in lines:
-        if a < dur * 0.08 or a + length > dur - 0.5:
-            continue
-        i = int(round(a / hop))
-        if i + w > m:
-            continue
-        cover = float(sung[i:i + w].mean())
-        score = (2 if cover >= 0.85 else 1 if cover >= 0.6 else 0, float(e[i:i + w].mean()), -a)
-        if best is None or score > best[0]:
-            best = (score, i)
-    if best is None or best[0][0] < 1:
+
+    def best_from(lo):
+        best = None
+        for a, _ in lines:
+            if a < max(dur * 0.08, lo) or a + length > dur - 0.5:
+                continue
+            i = int(round(a / hop))
+            if i + w > m:
+                continue
+            cover = float(sung[i:i + w].mean())
+            score = (2 if cover >= 0.85 else 1 if cover >= 0.6 else 0, float(e[i:i + w].mean()), -a)
+            if best is None or score > best[0]:
+                best = (score, i)
+        return best if best is not None and best[0][0] >= 1 else None
+
+    best = (best_from(after) if after > 0 else None) or best_from(0.0)
+    if best is None:
         return None
     i = best[1]
     j0 = max(0, i - int(round(0.8 / hop)))
     return round((j0 + int(np.argmin(e[j0:i + 1]))) * hop, 2)
 
 
-def hook_at(s, length, cache_dir, model=None):
+def hook_at(s, length, cache_dir, model=None, after=0.0):
     """Seconds into the song where a `length`-second excerpt starts (cached per file): on its most sung, fullest line
-    (sung_start), or where the song is loudest when no sung line is known (find_hook)."""
+    (sung_start; from `after` on when it can), or where the song is loudest when no sung line is known (find_hook)."""
     p = path_of(s)
     st = os.stat(p)
     vk = json.dumps(s.get("vocals") or [])  # sung lines written into the manifest later make a new start
-    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:{length:.1f}:{vk}:v2".encode()).hexdigest()[:12]
+    ak = f":after{float(after):.1f}" if after else ""
+    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:{length:.1f}:{vk}{ak}:v2".encode()).hexdigest()[:12]
     cp = os.path.join(cache_dir, f"hook_{key}.json")
     try:
         with open(cp, encoding="utf-8") as f:
@@ -258,7 +267,7 @@ def hook_at(s, length, cache_dir, model=None):
         lines = vocals_of(s, cache_dir, model)
     except Exception:  # no Whisper: the loudness hook still gives a start
         lines = []
-    at = sung_start(lines, e, length, len(x) / AN_SR)
+    at = sung_start(lines, e, length, len(x) / AN_SR, after=float(after or 0.0))
     sung = at is not None
     if not sung:
         at = round(find_hook(e, length) * HOP, 2)

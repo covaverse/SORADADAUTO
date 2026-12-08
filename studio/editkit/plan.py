@@ -479,11 +479,18 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                 if sh["nt"] / FPS > sh["cliff"]["freeze"] + 0.5:
                     music["resume"] = round(sh["cliff"]["at"] + sh["cliff"]["freeze"], 3)
 
-    # ---- a song with words (app/songs): only where nobody speaks, the cliffhanger freeze and the end card ----
+    # ---- a song with words (app/songs): loud only where nobody speaks, the cliffhanger freeze and the end card; a
+    # look with audio.song.bed also plays it thin under the whole episode (plan_song_bed), and the ending then starts
+    # on a line the bed has not played ----
+    so = au.get("song") or {}
+    bed_cfg = so.get("bed") if isinstance(so.get("bed"), dict) else None
+    hit = next((sh["cliff"]["at"] for sh in out if sh.get("cliff") and sh["cliff"].get("at") is not None), None)
+    after = round(float(bed_cfg.get("from", 0.0)) + hit, 1) if (bed_cfg and hit) else 0.0
     song = plan_song(out, au.get("song"), ec, last, total, stitle, ep.get("song") or (sr or {}).get("song"), log,
-                     story_words)
+                     story_words, after=after)
     if song and music:
         music["resume"] = None  # the bed does not come back under the song
+    song_bed = plan_song_bed(bed_cfg, song, hit)
 
     # ---- ambience: the place's own sound under each run of shots there ----
     ambience = plan_ambience(out, au.get("ambience"), sr, ep, n_ep)
@@ -508,9 +515,12 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                     "sharpen": float(gr.get("sharpen", 0.3))},
           "shots": out, "cards": sorted(cards, key=lambda c: c["at"]), "sfx": sorted(sfx, key=lambda x: x["at"]),
           "music": music, "song": song, "credits": [song["credit"]] if song and song.get("credit") else [],
+          **({"song_bed": song_bed} if song_bed else {}),
           "ambience": ambience, "subs_style": st, "subs": subs,
           "audio": {"target_lufs": float(au.get("target_lufs", -14)), "tone": tone},
           "encode": {"max_mb": float((lk.get("encode") or {}).get("max_mb", 44))}, "locked": False}
+    if au.get("fx_ear"):  # every effect kept under its ceiling against the speech, as the ear hears it (sound.tame)
+        cl["audio"]["fx_ear"] = True
     if save:
         save_cutlist(job_dir, cl)
     return cl
@@ -542,11 +552,12 @@ def outro_fx(oc, story=""):
     return oc.get("fx", "bokeh")
 
 
-def plan_song(out, so, ec, last, total, key, want=None, log=print, story=""):
+def plan_song(out, so, ec, last, total, key, want=None, log=print, story="", after=0.0):
     """The look's song (audio.song: {lang, mood, gain_db, after_hit, min}) over the last shot's cliffhanger freeze and
     the end card, from the song's hook, or None: no song installed in that language, no end card, or too short a
     stretch. Nobody speaks there (the last line ends where the freeze starts), so the words never meet the dialogue.
-    story: the story's words, for the song that fits it best (songs.pick)."""
+    story: the story's words, for the song that fits it best (songs.pick); after: the song's seconds a bed has
+    already played (the hook is a sung line from there on when there is one)."""
     so = so or {}
     cliff = out[last]["cliff"] if out and 0 <= last < len(out) else None
     if not (so.get("lang") and cliff and ec and cliff.get("at") is not None):
@@ -559,12 +570,35 @@ def plan_song(out, so, ec, last, total, key, want=None, log=print, story=""):
     if not s:
         return None
     try:
-        start = songs.hook_at(s, dur, os.path.join(CACHE, "songs"))
+        start = songs.hook_at(s, dur, os.path.join(CACHE, "songs"), after=after)
     except Exception as e:
         log(f"หาท่อนฮุกของเพลง {s['id']} ไม่ได้ ({e}) ไม่ใส่เพลง")
         return None
     return {"id": s["id"], "title": s.get("title", ""), "start": start, "at": at, "dur": dur,
             "gain_db": float(so.get("gain_db", -6)), "credit": songs.credit_of(s)}
+
+
+def plan_song_bed(bc, song, hit):
+    """The look's audio.song.bed ({from, fade_in, pause_lu, under_lu, carve_db, speech_below}): the episode's song (the
+    ending's) played thin from the clip's start into the cliffhanger hit, where the music's automation stops it, in
+    place of the piano; or None without a bed, a song or a cliffhanger. Its words come up where nobody speaks and sit
+    far under the lines (render.song_bed_track): the owner's choice for the Korean look, 9 Dec 2026."""
+    if not (bc and song and hit):
+        return None
+    start = max(0.0, float(bc.get("from", 0.0)))
+    dur = float(hit) + 0.5  # past the hit: the automation, not the clip's end, stops it there
+    s = songs.by_id(song["id"])
+    sd = float((s or {}).get("dur") or 0.0)
+    if sd:
+        dur = min(dur, sd - start - 0.5)
+    if dur < 5.0:
+        return None
+    bed = {"id": song["id"], "start": round(start, 3), "at": 0.0, "dur": round(dur, 3),
+           "fade_in": float(bc.get("fade_in", 2.0)), "pause_lu": float(bc.get("pause_lu", -10.0)),
+           "under_lu": float(bc.get("under_lu", -20.0)), "carve_db": float(bc.get("carve_db", -6.0))}
+    if bc.get("speech_below") is not None:
+        bed["speech_below"] = float(bc["speech_below"])
+    return bed
 
 
 def plan_ambience(out, ac, sr, ep, n_ep):
