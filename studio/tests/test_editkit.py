@@ -559,8 +559,10 @@ class RecordedSfx(unittest.TestCase):
         x = self.s.sfx("impact", 0)
         first = np.flatnonzero(np.abs(x).max(axis=1) > 0.003)[0]
         self.assertLess(first, int(0.01 * self.s.SR))
-        ratio = self.s._loud(x) / self.s._loud(self.s.made_sfx("impact"))
+        made = self.s.made_sfx("impact")
+        ratio = self.s._heard(x) / self.s._target("impact", made)  # as loud where a phone hears it
         self.assertAlmostEqual(20 * np.log10(ratio), 0.0, delta=1.0)
+        self.assertGreaterEqual(self.s._heard(x), self.s._heard(made) * 0.89)
 
     def test_a_long_file_is_cut_to_fit(self):
         self.put("stinger", "long.wav", self.tone(20.0, 220))
@@ -613,5 +615,5 @@ class RecordedSfx(unittest.TestCase):
         pop, ting = self.s.sfx("pop", 0), self.s.sfx("ting", 0)
         self.assertLessEqual(float(np.abs(pop).max()), 0.981)
         plain = x / float(np.abs(x).max()) * 0.98  # what a peak limit alone would give
-        self.assertGreater(self.s._loud(pop), self.s._loud(plain) * 1.4)
-        self.assertLessEqual(self.s._loud(ting), self.s._loud(plain) * 1.01)
+        self.assertGreater(self.s._heard(pop), self.s._heard(plain) * 1.4)
+        self.assertLessEqual(self.s._heard(ting), self.s._heard(plain) * 1.03)  # only the 35 Hz high-pass differs

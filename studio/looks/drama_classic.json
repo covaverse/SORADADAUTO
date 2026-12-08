@@ -11,7 +11,10 @@
  "audio": {
   "music": {
    "mood": null
-  }
+  },
+  "ambience": null,
+  "foley": false,
+  "cliff_riser": null
  },
  "beats": {
   "HOOK": {

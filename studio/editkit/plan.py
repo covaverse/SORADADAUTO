@@ -21,6 +21,94 @@ KICKER = {"power": "ซีรีส์จีน", "kdrama": "K-DRAMA", "lakorn":
 CN_DIGIT = "零一二三四五六七八九"
 
 
+# ---- ambience: which recorded bed (app/ambience/<bed>/) a place sounds like, from its name and description ----
+# first match wins. Weather and water come before the time of day, a haunted place before everything.
+AMB_RULES = [
+    ("night_rain", re.compile(r"(\brain|\bstorm|ฝน|พายุ).*(\bnight|\bmoon|คืน|ค่ำ|ดึก)|(\bnight|\bmoon|คืน|ค่ำ|ดึก).*(\brain|\bstorm|ฝน|พายุ)")),
+    ("rain", re.compile(r"\b(rain\w*|storm\w*|downpour|drizzl\w*)\b|ฝน|พายุ")),
+    ("eerie", re.compile(r"\b(haunted|ghost\w*|abandoned|cursed|graveyard|cemetery|tomb|crypt|morgue|ruins?)\b"
+                         r"|ผี|ป่าช้า|สุสาน|ร้าง|อาถรรพ์|หลุมศพ")),
+    ("fire", re.compile(r"\b(bonfire|campfire|fireplace|hearth|blaze|forge|burning)\b|กองไฟ|เตาผิง|ไฟไหม้")),
+    ("stream", re.compile(r"\b(stream|river|brook|waterfall|creek|lake|pond|fountain|riverbank)\b|ลำธาร|แม่น้ำ|น้ำตก|บึง|ริมน้ำ")),
+    ("temple_th", re.compile(r"\b(wat|thai temple)\b|วัด|โบสถ์|เจดีย์")),  # a Thai temple; any other one is mystic
+    ("mystic", re.compile(r"\b(cave|immortal|celestial|heaven\w*|spirit realm|cultivation|temple|monastery|pagoda"
+                          r"|shrine)\b|ถ้ำ|สวรรค์|เซียน|ศาลเจ้า")),
+    ("jungle_th", re.compile(r"\b(jungle|rainforest)\b|ป่าดิบ|ป่าทึบ")),
+    ("bamboo_wind", re.compile(r"\bbamboo\b|ไผ่")),
+    ("night", re.compile(r"\b(night\w*|moonlight|moonlit|midnight)\b|กลางคืน|ยามค่ำ|เที่ยงคืน|ยามดึก")),
+    ("wind", re.compile(r"\b(cliff|mountain\w*|peak|rooftop|desert|battlefield|windy)\b|หน้าผา|ภูเขา|ยอดเขา|สนามรบ|ทะเลทราย")),
+    ("windbell", re.compile(r"\b(wind ?chimes?|wind ?bells?)\b|กระดิ่งลม")),
+    ("palace_day", re.compile(r"\b(garden|courtyard|pavilion|palace|blossom\w*|terrace|veranda|orchard)\b|สวน|ลาน|ศาลา|วัง")),
+    ("room", re.compile(r"\b(room|chamber|hall|study|office|bedroom|house|mansion|inn|tavern|shop|kitchen|library|prison"
+                        r"|cell|apartment|condo|restaurant|cafe|hospital|classroom)\b|ห้อง|เรือน|บ้าน|จวน|โรงเตี๊ยม|ร้าน|ตำหนัก")),
+]
+# the place itself is indoors (its name, or the first clause of its description, before any comma)
+INDOOR = re.compile(r"\b(room|chamber|hall|study|office|bedroom|inside|interior|indoors?|cell|prison|kitchen|library"
+                    r"|corridor|hallway|inn|tavern|shop|restaurant|cafe|apartment|condo|hospital|classroom|car|carriage)\b"
+                    r"|ห้อง|ภายใน|โถง|ในเรือน|ในตำหนัก|ในวัง|ในบ้าน|ในรถ")
+OUTDOOR = re.compile(r"\b(garden|courtyard|street|market|forest|field|mountain|river|outside|exterior|outdoors?|rooftop"
+                     r"|square|road|bridge|yard|lake|beach|cliff)\b|สวน|ลาน|ถนน|ตลาด|ป่า|ทุ่ง|ริม|นอก|สะพาน")
+# beds that are the world outside: heard through the walls (quieter, muffled) from a room
+OUTSIDE = {"night", "night_rain", "rain", "wind", "stream", "palace_day", "bamboo_wind", "jungle_th", "windbell",
+           "temple_th"}
+
+
+def amb_for(loc, default=None, era=None):
+    """{bed, gain_db, muffle} for a place {name, desc}, or None for no bed. A room in a period drama hears the
+    birds outside its lattice windows rather than a modern room tone."""
+    loc = loc or {}
+    name, desc = (loc.get("name") or ""), (loc.get("desc") or "")
+    text = f"{name} | {desc}".lower()
+    head = f"{name} | {desc.split(',')[0]}".lower()
+    indoor = bool(INDOOR.search(head)) and not OUTDOOR.search(head)
+    bed = next((b for b, rx in AMB_RULES if rx.search(text)), None) or default
+    if not bed:
+        return None
+    if bed == "room" and era == "ancient":
+        bed, indoor = "palace_day", True
+    if indoor and bed in OUTSIDE:
+        return {"bed": bed, "gain_db": -4.0, "muffle": True}
+    return {"bed": bed, "gain_db": 0.0, "muffle": False}
+
+
+# ---- foley: what a shot's action (English, from the script) sounds like. One per shot, first match wins ----
+_V = r"[^,.;]{0,30}"
+FOLEY = [
+    ("thunder", re.compile(r"\b(thunder\w*|lightning)\b")),
+    ("sword", re.compile(r"\b(draws?|drew|drawn|unsheath\w*|sheath\w*|swings?|swung|slash\w*|thrusts?|parr(?:y|ies|ied)"
+                         r"|stabs?|stabbed|strikes?|struck|cuts?|clash\w*|points?|pointed|raises?|raised|lifts?|lifted"
+                         r"|presses?|pressed)\b" + _V +
+                         r"\b(swords?|blades?|daggers?|knife|knives|sabres?|sabers?|hairpin)\b"
+                         r"|\b(swords?|blades?|daggers?)\b (clash|ring|swing|slash|flash)\w*")),
+    ("door", re.compile(r"\b(opens|opened|opening|slams?|slammed|shuts?|closes|closed|bursts?|pushes|pushed|kicks|kicked"
+                        r"|swings|swung|flings?|flung)\b" + _V + r"\b(doors?|gates?)\b"
+                        r"|\b(doors?|gates?)\b (opens|slams?|bursts?|swings?|creaks?|closes|flies)\b")),
+    ("kungfu", re.compile(r"\b(punch\w*|kicks?|kicked|kicking|strikes?|struck|slaps?|slapped|fights?|fighting|throws? "
+                          r"(him|her|them)|flips? (him|her)|palm strike|backhand\w*|shoves?|shoved)\b")),
+    ("cup", re.compile(r"\b(slides?|slid|sets?|puts?|places?|placed|pours?|poured|lifts?|lifted|raises?|raised|drinks?"
+                       r"|drank|sips?|sipped|offers?|offered|hands?|handed|knocks?|knocked|drops?|dropped|smash\w*"
+                       r"|shatter\w*|slams?|toasts?|pushes|pushed|picks? up|holds? up|clinks?)\b" + _V +
+                       r"\b(cups?|teacups?|bowls?|goblets?|glass|wine|tea|jug|vial|bottle)\b")),
+    ("paper", re.compile(r"\b(unroll\w*|unfold\w*|opens|reads?|reading|tears?|tore|rips?|ripped|hands?|handed|flips?"
+                         r"|throws?|threw|crumpl\w*|signs?|signing|writes?|writing|slams?|holds? up|shows?)\b" + _V +
+                         r"\b(letters?|scrolls?|papers?|books?|pages?|documents?|contracts?|notes?|envelopes?|decrees?"
+                         r"|edicts?|maps?|files?)\b")),
+    ("cloth", re.compile(r"\b(steps? (back|forward|in|out|closer|aside)|stepped|kneel\w*|knelt|bows|bowed|bowing|turns? "
+                         r"(away|around|back)|spins?|grabs?|grabbed|grips?|gripped|clutch\w*|pulls?|pulled|tugs?|tugged"
+                         r"|hugs?|hugged|embrac\w*|wrist|sleeves?|robes?|curtains?|stands? up|sits? down|whirls?)\b")),
+]
+
+
+# every slot is already levelled to its own natural loudness (sound.LOUD), so one gain fits all of them
+FOLEY_AT, FOLEY_GAIN = 0.35, -10.0
+
+
+def foley_for(action):
+    """The foley slot for a shot's action text, or None."""
+    a = (action or "").lower()
+    return next((slot for slot, rx in FOLEY if rx.search(a)), None)
+
+
 def frames(sec):
     return int(round(float(sec) * FPS))
 
@@ -214,7 +302,8 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
               "speech": [kept[0]["s"], kept[-1]["e"]] if kept else [None, None], "trans_in": "cut", "tint": None,
               "cliff": None, "score": a.get("score"), "flags": a.get("flags") or [],
               # story engine v2 scripts name a key word and a sound for each shot
-              "kw": (s.get("kw") or "").strip(), "sfx_line": (s.get("sfx") or "").strip()}
+              "kw": (s.get("kw") or "").strip(), "sfx_line": (s.get("sfx") or "").strip(),
+              "foley": foley_for(s.get("action")) if au.get("foley") else None}
         if b.get("freeze"):
             sh["cliff"] = {"freeze": float(b["freeze"]), "zoom": float(b.get("zoom", 1.08)),
                            "desat": float(b.get("desat", 0.5))}
@@ -299,8 +388,13 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         t0, live = sh["t0"], sh["t0"] + sh["nh"] / FPS
         if b.get("sfx") and not sh["cliff"]:
             sfx.append({"name": b["sfx"], "at": round(live, 3), "gain": float(b.get("sfx_gain", -10))})
-        elif sh.get("sfx_line") in sound.SFX and not sh["cliff"]:  # the script's sound, where the beat has none
+            if b.get("sfx2"):  # a second layer under the hit (a gong over a sub boom)
+                sfx.append({"name": b["sfx2"], "at": round(live, 3), "gain": float(b.get("sfx2_gain", -14))})
+        elif sh.get("sfx_line") in sound.NAMES and not sh["cliff"]:  # the script's sound, where the beat has none
             sfx.append({"name": sh["sfx_line"], "at": round(live, 3), "gain": -12.0})
+        if sh.get("foley") and sh["foley"] != sh.get("sfx_line"):
+            # the action's own sound, just after the cut (meta.ai clips act from their first second)
+            sfx.append({"name": sh["foley"], "at": round(live + FOLEY_AT, 3), "gain": FOLEY_GAIN})
         if sh.get("name"):
             d = {"name": sh["name"]["name"], "role": sh["name"]["role"], "variant": variant, "seal": ""}
             nt = [float(x) for x in nc.get("timing", (0.45, 0.55, 0.3))]
@@ -314,6 +408,12 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
             sh["cliff"]["at"] = tf
             if b.get("sfx"):
                 sfx.append({"name": b["sfx"], "at": tf, "gain": float(b.get("sfx_gain", -8))})
+            cr = au.get("cliff_riser")
+            if cr:  # a build that peaks on the freeze (the made riser peaks ~1.5 s in; recorded ones are led to match)
+                ar = round(tf - float(cr.get("lead", 1.5)), 3)
+                scripted = sh.get("sfx_line") == "riser" and live > tf - 4.0  # the script already builds here
+                if ar > live + 0.2 and not scripted:
+                    sfx.append({"name": cr.get("sfx", "riser"), "at": ar, "gain": float(cr.get("gain", -14))})
             if ec and sh["i"] == last:
                 et = [float(x) for x in ec.get("timing", (0.9, 1.9, 0.4))]
                 at = tf + sh["cliff"]["freeze"]
@@ -347,6 +447,9 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                 if sh["nt"] / FPS > sh["cliff"]["freeze"] + 0.5:
                     music["resume"] = round(sh["cliff"]["at"] + sh["cliff"]["freeze"], 3)
 
+    # ---- ambience: the place's own sound under each run of shots there ----
+    ambience = plan_ambience(out, au.get("ambience"), sr, ep, n_ep)
+
     # ---- subtitles ----
     st = dict(lk.get("subs") or {})
     subs = build_subs(out, st, ep, by, cards)
@@ -358,12 +461,44 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                     "vignette": float(gr.get("vignette", 0)), "grain": float(gr.get("grain", 0)),
                     "sharpen": float(gr.get("sharpen", 0.3))},
           "shots": out, "cards": sorted(cards, key=lambda c: c["at"]), "sfx": sorted(sfx, key=lambda x: x["at"]),
-          "music": music, "subs_style": st, "subs": subs,
+          "music": music, "ambience": ambience, "subs_style": st, "subs": subs,
           "audio": {"target_lufs": float(au.get("target_lufs", -14))},
           "encode": {"max_mb": float((lk.get("encode") or {}).get("max_mb", 44))}, "locked": False}
     if save:
         save_cutlist(job_dir, cl)
     return cl
+
+
+def plan_ambience(out, ac, sr, ep, n_ep):
+    """{segments: [{bed, gain_db, muffle, t0, t1, seed}], gain_db, duck_db, stop} for the timed shots, or None
+    when the look has no ambience. Places come from the series (locs) or the episode (locations); a shot with no
+    known place gets the look's default bed. Back-to-back shots in one bed make one segment, and the bed stops on
+    the cliffhanger freeze, where the silence is part of the sting."""
+    if not ac:
+        return None
+    locs = {k: v for k, v in (sr.get("locs") or {}).items() if isinstance(v, dict)}
+    if isinstance(ep.get("locations"), dict):  # the episode's own copy: code -> description (or a dict)
+        for k, v in ep["locations"].items():
+            if k not in locs and isinstance(v, (str, dict)):
+                locs[k] = v if isinstance(v, dict) else {"name": "", "desc": v}
+    default, era = ac.get("default"), sr.get("era") or ep.get("era")
+    segs = []
+    for sh in out:
+        loc = locs.get(sh["loc"]) if sh.get("loc") else None
+        spec = amb_for(loc, default, era) if loc else (
+            {"bed": default, "gain_db": 0.0, "muffle": False} if default else None)
+        if not spec:
+            continue
+        t0, t1 = sh["t0"], round(sh["t0"] + sh["dur"], 4)
+        last = segs[-1] if segs else None
+        if last and (last["bed"], last["muffle"], last["gain_db"]) == (spec["bed"], spec["muffle"], spec["gain_db"]) \
+                and abs(last["t1"] - t0) < 1e-3:
+            last["t1"] = t1
+        else:
+            segs.append(dict(spec, t0=t0, t1=t1, seed=n_ep * 17 + len(segs)))
+    stop = next((sh["cliff"]["at"] for sh in out if sh.get("cliff") and sh["cliff"].get("at") is not None), None)
+    return {"segments": segs, "gain_db": float(ac.get("gain_db", 0.0)), "duck_db": float(ac.get("duck_db", -4.0)),
+            "stop": stop}
 
 
 def clear_of_cards(events, cards, kinds=("name",)):

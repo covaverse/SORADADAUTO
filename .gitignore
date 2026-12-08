@@ -58,3 +58,6 @@ studio/data/
 studio/cache/
 music/
 sfx/
+# recorded ambience beds and instrument samples (Sonniss licence: never share the files)
+ambience/
+music_kit/

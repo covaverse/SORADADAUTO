@@ -236,7 +236,7 @@ def mix(job_dir, cl, cache, log):
             dlg[at:at + len(seg)] += seg[: n - at]
     track = dlg.copy()
     mu = cl.get("music")
-    own = None
+    own = mus = None
     if mu:
         bed, own = sound.music(mu["mood"], n / sound.SR + 0.5, mu.get("seed", 1))
         bed = np.pad(bed, ((0, max(0, n - len(bed))), (0, 0)))[:n]
@@ -267,7 +267,11 @@ def mix(job_dir, cl, cache, log):
                 auto[b:] = 0.7
         fo = int(min(1.2, n / sr / 4) * sr)  # always fade out at the very end
         auto[-fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
-        track += bed * (sound.db(mu.get("gain_db", -22)) * g * auto)[:, None]
+        mus = bed * (sound.db(mu.get("gain_db", -22)) * g * auto)[:, None]
+        track += mus
+    amb = ambience_track(cl.get("ambience"), dlg, n)
+    if amb is not None:
+        track += amb
     for e in cl.get("sfx") or []:
         try:
             clip, at = sound.sfx_event(e)
@@ -285,15 +289,67 @@ def mix(job_dir, cl, cache, log):
     out = os.path.join(cache, "mix.wav")
     sound.loudnorm(raw, out, cl["audio"].get("target_lufs", -14.0), tp=-2.0)  # headroom for the AAC encode
     stats = {}
-    if mu:  # how far the music sits under the speech (want >= 12 LU)
+    if mus is not None or amb is not None:  # how far the music (want >= 12 LU) and the places sit under the speech
         from . import analyze
-        sound.write_wav(os.path.join(cache, "qa_dialog.wav"), dlg)
-        sound.write_wav(os.path.join(cache, "qa_music.wav"), track - dlg - _sfx_only(cl, n))
-        d, m = analyze.lufs(os.path.join(cache, "qa_dialog.wav")), analyze.lufs(os.path.join(cache, "qa_music.wav"))
-        stats = {"dialog_lufs": d, "music_lufs": m, "music_under_lu": round(d - m, 1) if d and m else None}
-        for f in ("qa_dialog.wav", "qa_music.wav"):
-            os.remove(os.path.join(cache, f))
+        qa = {"dialog": dlg, "music": mus, "amb": amb}
+        lv = {}
+        for k, x in qa.items():
+            if x is not None:
+                p = os.path.join(cache, f"qa_{k}.wav")
+                sound.write_wav(p, x)
+                lv[k] = analyze.lufs(p)
+                os.remove(p)
+        d = lv.get("dialog")
+        for k in ("music", "amb"):
+            if k in lv:
+                stats[f"{k}_lufs"] = lv[k]
+                stats[f"{k}_under_lu"] = round(d - lv[k], 1) if d and lv[k] else None
+        stats["dialog_lufs"] = d
     return out, own, stats
+
+
+def ambience_track(am, dlg, n):
+    """The places' beds, or None: each segment looped from its own point, levelled per bed, muffled when heard from
+    indoors, crossfaded (equal power, 0.5 s) into the next place, dipped a little under speech and stopped on the
+    cliffhanger freeze. A bed with no installed file is left out."""
+    segs = (am or {}).get("segments") or []
+    if not segs:
+        return None
+    sr, xf = sound.SR, int(0.5 * sound.SR)
+    out = np.zeros((n, 2), np.float32)
+    got = False
+    for k, sg in enumerate(segs):
+        a0, a1 = int(round(sg["t0"] * sr)), min(n, int(round(sg["t1"] * sr)))
+        s0 = max(0, a0 - xf // 2) if k else 0
+        s1 = min(n, a1 + xf // 2)
+        if s1 - s0 < sr // 4:
+            continue
+        x = sound.ambience(sg["bed"], (s1 - s0) / sr + 0.05, int(sg.get("seed", k)))
+        if x is None:
+            continue
+        x = x[: s1 - s0].astype(np.float32)
+        if sg.get("muffle"):  # darker, not quieter: the segment's gain_db alone sets how far away it sounds
+            m = sound.muffle(x)
+            r0, r1 = float(np.sqrt((x.astype(np.float64) ** 2).mean())), float(np.sqrt((m.astype(np.float64) ** 2).mean()))
+            x = m * min(4.0, r0 / max(r1, 1e-9))
+        fi = min(int(1.0 * sr) if s0 == 0 else xf, len(x) // 2)
+        fo = min(xf, len(x) // 2)
+        x[:fi] *= np.sin(np.linspace(0, np.pi / 2, fi, dtype=np.float32))[:, None]
+        x[len(x) - fo:] *= np.cos(np.linspace(0, np.pi / 2, fo, dtype=np.float32))[:, None]
+        g = sound.AMB_LEVEL.get(sg["bed"], -16.0) + float(sg.get("gain_db", 0.0)) + float(am.get("gain_db", 0.0))
+        out[s0:s0 + len(x)] += x * sound.db(g)
+        got = True
+    if not got:
+        return None
+    gd = sound.duck_curve(dlg, float(am.get("duck_db", -4.0)))[:n]
+    gd = np.pad(gd, (0, n - len(gd)), constant_values=1.0).astype(np.float32)
+    st = am.get("stop")
+    if st is not None:
+        i0, i1 = int(max(0.0, st - 0.05) * sr), int(min(n / sr, st + 0.35) * sr)
+        if i1 > i0:
+            gd[i0:i1] *= np.linspace(1, 0, i1 - i0, dtype=np.float32)
+        gd[max(i0, i1):] = 0.0
+    return out * gd[:, None]
 
 
 def _norm_lufs(x, target, cache):
@@ -303,17 +359,6 @@ def _norm_lufs(x, target, cache):
     lv = analyze.lufs(p)
     os.remove(p)
     return x if lv is None else x * sound.db(target - (lv + 6.02))
-
-
-def _sfx_only(cl, n):
-    x = np.zeros((n, 2), np.float32)
-    for e in cl.get("sfx") or []:
-        try:
-            clip, at = sound.sfx_event(e)
-            sound.place(x, clip, at, e.get("gain", -10))
-        except KeyError:
-            pass
-    return x
 
 
 # ---------- stage C ----------

@@ -46,6 +46,10 @@
   "music": {
    "mood": "horror",
    "gain_db": -15
+  },
+  "ambience": {
+   "default": "eerie",
+   "gain_db": 1
   }
  },
  "pace": {

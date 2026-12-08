@@ -46,7 +46,9 @@
   },
   "TWIST": {
    "sfx": "gong",
-   "sfx_gain": -8
+   "sfx_gain": -8,
+   "sfx2": "boom",
+   "sfx2_gain": -13
   }
  },
  "cuts": {
@@ -64,6 +66,9 @@
   "music": {
    "mood": "palace",
    "gain_db": -16
+  },
+  "ambience": {
+   "default": "palace_day"
   }
  }
 }

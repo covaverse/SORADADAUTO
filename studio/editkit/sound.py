@@ -349,6 +349,13 @@ SFX = {"impact": _impact, "boom": _boom, "whoosh": _whoosh, "whoosh_down": lambd
        "swoosh": lambda: _whoosh(0.32), "shutter": _shutter, "riser": _riser, "stinger": _stinger,
        "heartbeat": _heartbeat, "gong": _gong, "ting": _ting, "pop": _pop, "boing": _boing, "scratch": _scratch,
        "taiko": _taiko, "glitch": _glitch, "sparkle": _sparkle, "tick": _tick, "flash": _flash}
+# effects that exist only as recordings (app/sfx/<name>/, foley and action); without one the nearest made effect plays
+ALIAS = {"sword": "whoosh", "kungfu": "impact", "door": "impact", "paper": "swoosh", "cloth": "swoosh", "cup": "ting",
+         "thunder": "boom", "comedy": "boing"}
+NAMES = set(SFX) | set(ALIAS)
+# how loud a recording with no made twin is shaped (RMS of its loudest 300 ms, dBFS): foley sits under the hits
+LOUD = {"paper": -25.0, "cloth": -27.0, "cup": -23.0, "door": -19.0, "sword": -16.0, "kungfu": -15.0,
+        "thunder": -15.0, "comedy": -16.0}
 
 
 def made_sfx(name):
@@ -362,7 +369,7 @@ def made_sfx(name):
 
 
 # ---------- recorded effects (app/sfx/<name>/) ----------
-USER_SFX_VERSION = 3
+USER_SFX_VERSION = 4
 TAIL = {"riser"}  # a long build-up keeps its end (the climax); everything else keeps its start
 DRIVE = {"pop", "tick", "impact", "boom", "shutter"}  # short hits: gentle saturation rather than a quiet effect
 MAX_STRETCH, MIN_LEN, MAX_LEAD = 1.6, 2.0, 0.6  # a recorded whoosh needs more room than a made one
@@ -399,17 +406,52 @@ def _loud(x):
     return float(np.sqrt(((c[w:] - c[:-w]) / w).max()))
 
 
+def highpass(x, fc):
+    """The low end below fc rolled off (12 dB/octave, zero phase), for mono or [n,2] audio of any length; padded so
+    nothing wraps round from the end to the start."""
+    if len(x) < 2:
+        return x
+    pad = int(0.2 * SR)
+    y = np.pad(x, ((pad, pad), (0, 0)) if x.ndim == 2 else (pad, pad))
+    X = np.fft.rfft(y, axis=0)
+    h = 1 / np.sqrt(1 + (fc / np.maximum(np.fft.rfftfreq(len(y), 1 / SR), 1e-3)) ** 4)
+    X *= h[:, None] if y.ndim == 2 else h
+    return np.fft.irfft(X, len(y), axis=0)[pad:pad + len(x)].astype(np.float32)
+
+
+PHONE_HZ = 150.0  # Reels are mostly heard on phone speakers, which play little below this
+
+
+def _heard(x):
+    """How hard an effect hits where it is heard: _loud of what is left above PHONE_HZ, so a sub-bass rumble that a
+    phone cannot play does not count as loud."""
+    return _loud(highpass(x, PHONE_HZ))
+
+
+PHONE_FLOOR = 0.4  # a recorded effect is never quieter on a phone than this share of its made twin's full level
+
+
+def _target(name, ref):
+    """How loud (by _heard) a recorded effect is made: as loud as its made twin where a phone hears it, but never
+    below PHONE_FLOOR of the twin's full level, since a made low hit is near silent on a phone (the made taiko keeps
+    4% of its energy above 150 Hz); with no made twin, the slot's natural level (LOUD)."""
+    if ref is None:
+        return db(LOUD.get(name, -16.0))
+    return max(_heard(ref), PHONE_FLOOR * _loud(ref))
+
+
 def _peak_t(x):
     """When an effect is at its loudest (seconds from its start)."""
     return float(np.argmax(_env20(x))) * 0.02
 
 
 def _fit(name, x, ref):
-    """A recorded effect shaped like the made one it replaces: no lead silence, not much longer, as loud."""
+    """A recorded effect shaped like the made one it replaces: no lead silence, not much longer, as loud where it is
+    heard (above the phone's bass limit), and nothing below 35 Hz, which no speaker plays but every peak pays for."""
     on = np.flatnonzero(np.abs(x).max(axis=1) > 0.003)
     if len(on) == 0:
         raise ValueError("silent file")
-    x = x[max(0, on[0] - int(0.005 * SR)):]
+    x = highpass(x[max(0, on[0] - int(0.005 * SR)):], 35.0)
     cap = int(max(MAX_STRETCH * len(ref), MIN_LEN * SR)) if ref is not None else int(8 * SR)
     if len(x) > cap:
         if name in TAIL:
@@ -420,18 +462,19 @@ def _fit(name, x, ref):
             x = x[:cap].copy()
             f = min(int(0.25 * SR), cap // 3)
             x[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
-    target = _loud(ref) if ref is not None else db(-16)
-    g = target / max(_loud(x), 1e-6)
+    target = _target(name, ref)
+    g = target / max(_heard(x), 1e-6)
     pk = float(np.abs(x).max()) * g
     if pk > 0.98 and name in DRIVE:
         # a recorded hit is mostly transient: at the same peak it carries far less energy than a made one,
-        # so round its peaks off (tanh) until it is about as loud, at most drive 3
+        # so round its peaks off (tanh) until it is about as loud, at most drive 3. The harmonics this adds
+        # are also what lets a phone hear a deep hit at all.
         u = x / float(np.abs(x).max())
         for k in (1.5, 2.0, 2.5, 3.0):
             y = np.tanh(k * u) / np.tanh(k) * 0.98
-            if _loud(y) >= target:
+            if _heard(y) >= target:
                 break
-        return (y * min(1.0, target / max(_loud(y), 1e-6))).astype(np.float32)
+        return (y * min(1.0, target / max(_heard(y), 1e-6))).astype(np.float32)
     if pk > 0.98:
         g *= 0.98 / pk
     return (x * g).astype(np.float32)
@@ -463,6 +506,9 @@ def sfx(name, pick=0):
             return read_audio(p)
     except Exception:
         pass  # a broken file must never stop a render: fall back to the made effect
+    if name in ALIAS and name not in SFX:  # a made stand-in, as quiet as the real sound would be (cloth, paper...)
+        x = made_sfx(ALIAS[name])
+        return (x * min(1.0, db(LOUD.get(name, -16.0)) / max(_heard(x), 1e-6))).astype(np.float32)
     return made_sfx(name)
 
 
@@ -659,11 +705,56 @@ def music(mood, dur, seed=1):
         a[-fade:] *= np.linspace(1, 0, fade)[:, None]
         a[: int(0.3 * SR)] *= np.linspace(0, 1, int(0.3 * SR))[:, None]
         return a, os.path.basename(src)
-    key = hashlib.sha1(f"{mood}:{seed}:{int(dur)}:v2".encode()).hexdigest()[:12]
+    from . import kit  # real instruments (app/music_kit/), when installed
+    kv = kit.version()
+    key = hashlib.sha1(f"{mood}:{seed}:{int(dur)}:v2{'' if kv == 'made' else ':' + kv + ':b2'}".encode()).hexdigest()[:12]
     path = os.path.join(MUSIC_CACHE, f"{mood}_{key}.wav")
     if not os.path.exists(path):
-        write_wav(path, _bed(mood, int(dur) + 1, seed))
+        x = kit.bed(mood, int(dur) + 1, seed) if kv != "made" else None
+        write_wav(path, x if x is not None else _bed(mood, int(dur) + 1, seed))
     return read_audio(path)[:n], None
+
+
+# ---------- ambience: a recorded bed for the place (app/ambience/<bed>/) ----------
+AMB_DIR = os.path.join(APP_DIR, "ambience")
+# beds are installed at -23 LUFS; this is where each one sits in the mix before the look's own gain (dB)
+AMB_LEVEL = {"room": -21.0, "palace_day": -13.0, "windbell": -15.0, "night": -14.0, "night_rain": -13.0,
+             "rain": -11.0, "wind": -14.0, "fire": -14.0, "stream": -14.0, "bamboo_wind": -13.0,
+             "temple_th": -15.0, "jungle_th": -14.0, "eerie": -11.0, "mystic": -14.0, "tension": -14.0}
+
+
+def ambience_files(bed):
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", bed or ""):
+        return []
+    d = os.path.join(AMB_DIR, bed)
+    if not os.path.isdir(d):
+        return []
+    return sorted(os.path.join(d, f) for f in os.listdir(d)
+                  if f.lower().endswith(AUDIO_EXT) and not f.startswith(".") and os.path.isfile(os.path.join(d, f)))
+
+
+def ambience(bed, dur, seed=0):
+    """[n,2] of a place's bed for dur seconds (the file is loop-ready: its end runs into its start), starting at a
+    point chosen by seed so two scenes in the same place do not open on the same bird; None without a file."""
+    files = ambience_files(bed)
+    if not files:
+        return None
+    a = read_audio(files[seed % len(files)])
+    if len(a) < SR:
+        return None
+    n = int(dur * SR)
+    off = (seed * 7919 * SR // 10) % len(a)
+    reps = (off + n) // len(a) + 1
+    return np.concatenate([a] * reps)[off:off + n].copy()
+
+
+def muffle(x, fc=2500.0):
+    """A bed heard from indoors (through lattice windows, a door, a wall): the highs rolled off above fc
+    (12 dB/octave)."""
+    X = np.fft.rfft(x, axis=0)
+    h = 1 / np.sqrt(1 + (np.fft.rfftfreq(len(x), 1 / SR) / fc) ** 4)
+    X *= h[:, None] if x.ndim == 2 else h
+    return np.fft.irfft(X, len(x), axis=0).astype(np.float32)
 
 
 # ---------- mix ----------

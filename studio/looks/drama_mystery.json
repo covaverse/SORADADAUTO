@@ -32,6 +32,9 @@
   "music": {
    "mood": "mystery",
    "gain_db": -16
+  },
+  "ambience": {
+   "default": "tension"
   }
  },
  "pace": {
