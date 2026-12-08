@@ -22,6 +22,11 @@
   },
   "name": {
    "tpl": "name_modern"
+  },
+  "outro": {
+   "tpl": "outro_fx",
+   "fx": "gold",
+   "hold_fps": 24
   }
  },
  "beats": {
@@ -40,8 +45,13 @@
  "audio": {
   "song": {
    "lang": "zh",
-   "mood": ["modern", "love"],
-   "gain_db": -6
+   "mood": [
+    "modern",
+    "love"
+   ],
+   "gain_db": -6,
+   "outro": 10.0,
+   "freeze": 3.5
   },
   "music": {
    "mood": "power",

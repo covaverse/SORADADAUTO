@@ -46,7 +46,9 @@ class SongsFixture(unittest.TestCase):
             json.dump({"songs": self.entries}, f, ensure_ascii=False)
         self.p = [mock.patch.object(songs, "SONGS_DIR", self.dir),
                   mock.patch.object(songs, "MANIFEST", os.path.join(self.dir, "songs.json")),
-                  mock.patch.object(plan, "CACHE", os.path.join(self.tmp, "cache"))]
+                  mock.patch.object(plan, "CACHE", os.path.join(self.tmp, "cache")),
+                  # never the real Whisper in a test: these songs have no sung lines it could find
+                  mock.patch.object(songs, "scan_vocals", lambda *a, **k: [])]
         for p in self.p:
             p.start()
 
@@ -110,6 +112,29 @@ class Hook(SongsFixture):
         self.assertLess(float(np.abs(x[-10:]).max()), 0.02)   # faded out
         self.assertGreater(float(np.abs(x[sound.SR:2 * sound.SR]).max()), 0.3)  # the loud part is in it
 
+    def test_the_excerpt_starts_on_a_sung_line_not_the_loudest_stretch(self):
+        # the first ending of ร่มคันเดียวของประธาน: the loudest stretch of the song was a guitar solo. With the sung
+        # lines known, the excerpt starts on one (here a quiet one: 3-9 s) and not on the loud block (12-20 s)
+        s = dict(songs.by_id("ko-one"), vocals=[[3.0, 9.0], [21.0, 22.0]])
+        at = songs.hook_at(s, 5.0, os.path.join(self.tmp, "cache"))
+        self.assertTrue(2.2 <= at <= 3.0, at)
+
+    def test_sung_lines_and_start(self):
+        W = lambda a, b, p=0.9: {"start": a, "end": b, "probability": p}
+        segs = [{"avg_logprob": -0.4, "words": [W(20.1, 20.6), W(20.7, 24.9)]},
+                {"avg_logprob": -1.6, "words": [W(40.0, 44.0)]},                    # not sure: noise
+                {"avg_logprob": -0.5, "words": [W(50.0, 50.4, 0.05), W(50.5, 58.0)]},  # a junk word left out
+                {"avg_logprob": -0.3, "words": []}]
+        self.assertEqual(songs.sung_lines(segs), [[20.1, 24.9], [50.5, 58.0]])
+        e = np.full(1000, 1.0, np.float32)
+        e[600:700] = 9.0                                     # the chorus is louder
+        lines = [[20.0, 29.0], [30.0, 39.0], [60.0, 66.0], [66.5, 72.0], [80.0, 82.0]]
+        self.assertAlmostEqual(songs.sung_start(lines, e, 9.0, 100.0), 59.2, places=1)  # chorus, at its breath
+        self.assertAlmostEqual(songs.sung_start(lines[:2], e, 9.0, 100.0), 19.2, places=1)  # all sung, then power
+        self.assertIsNone(songs.sung_start([[80.0, 82.0]], e, 9.0, 100.0))  # 2 s of a 9 s excerpt: not enough
+        self.assertIsNone(songs.sung_start([[1.0, 9.0]], e, 9.0, 100.0))    # in the intro (first 8%)
+        self.assertIsNone(songs.sung_start([], e, 9.0, 100.0))
+
 
 class Placement(SongsFixture):
     def _out(self, n=4, cliff_at=60.0):
@@ -136,6 +161,22 @@ class Placement(SongsFixture):
         self.assertIsNone(plan.plan_song(out, {"lang": "ko"}, {"dur": 3.2}, 3, 61.5, "s"))  # 1.25 s is too short
         out[-1]["cliff"] = None
         self.assertIsNone(plan.plan_song(out, {"lang": "ko"}, {"dur": 3.2}, 3, 65.0, "s"))  # no cliffhanger
+
+    def test_an_ending_on_a_song_is_held_longer_within_a_reel(self):
+        # 77.25 s of story + the 5 s ending: held to 10 s, the picture alone for 3.5 s of it
+        self.assertEqual(plan.outro_tail(5.0, 82.25, 10.0, 3.5), (10.0, 3.5))
+        self.assertEqual(plan.outro_tail(5.0, 88.0, 10.0, 3.5), (7.0, 3.5))     # only to 90 s in all
+        self.assertEqual(plan.outro_tail(5.0, 92.0, 10.0, 3.5), (5.0, 1.8))     # no room: the ending it had
+        self.assertEqual(plan.outro_tail(5.0, 70.0, 6.0, 3.5), (6.0, 3.5))
+        self.assertEqual(plan.outro_tail(5.0, 70.0, 5.5, 3.5), (5.5, 3.0))      # the end card keeps 2.5 s
+
+    def test_the_endings_effect_comes_from_the_story(self):
+        oc = {"tpl": "outro_fx", "fx": "bokeh"}
+        self.assertEqual(plan.outro_fx(oc, "ร่มคันเดียวของประธาน café, glass window with rain drops"), "rain")
+        self.assertEqual(plan.outro_fx(oc, "เกิดใหม่ในวัง palace garden"), "petals")
+        self.assertEqual(plan.outro_fx(oc, "ความหวังของเธอ"), "bokeh")         # หวัง is not วัง
+        self.assertEqual(plan.outro_fx(dict(oc, from_story=False), "rain"), "bokeh")
+        self.assertEqual(plan.outro_fx({}, ""), "bokeh")
 
     def test_the_story_words_leave_the_card_theme_alone(self):
         # The story words for the pick were once kept in plan()'s `theme`, the look's card theme, so the cut list

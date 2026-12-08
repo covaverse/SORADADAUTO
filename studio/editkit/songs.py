@@ -8,7 +8,8 @@ credit line (cutlist and report "credits"), and the episode's caption carries it
 
 app/songs/songs.json (git-ignored with the files, like app/sfx):
   {"songs": [{"id", "file" (relative to app/songs), "title", "artist", "lang" (ko, zh), "mood": [...],
-              "vocal": true, "ai": false, "licence", "url", "credit", "dur", "checked"}]}"""
+              "vocal": true, "ai": false, "licence", "url", "credit", "dur", "checked",
+              "vocals": [[start, end], ...] (the sung lines; found with Whisper and cached when missing)}]}"""
 import hashlib, json, os, re, subprocess, zlib
 
 import numpy as np
@@ -63,7 +64,7 @@ MOOD_WORDS = {
     "rain": (r"\brain\w*|\bstorm\w*|umbrella|ฝน|ร่ม", 2),
     "farewell": (r"farewell|goodbye|ลาก่อน|จากลา|บอกลา|จากไป", 2),
     "confession": (r"confess\w*|สารภาพ|บอกรัก", 2),
-    "ancient": (r"\bancient|\bpalace|\bdynasty|\bemperor|วัง|โบราณ|ฮ่องเต้|องค์ชาย", 2),
+    "ancient": (r"\bancient|\bpalace|\bdynasty|\bemperor|ในวัง|วังหลวง|พระราชวัง|โบราณ|ฮ่องเต้|องค์ชาย", 2),
     "guofeng": (r"\bhanfu|\bjianghu|\bsect\b|ยุทธภพ|สำนัก|ชุดฮั่น", 2),
     "sad": (r"\bsad\w*|\btears?\b|\bgrief|เศร้า|น้ำตา", 1),
     "comfort": (r"comfort\w*|\bheal\w*|ปลอบ|เยียวยา", 1),
@@ -147,11 +148,104 @@ def find_hook(e, length, hop=HOP):
     return j0 + int(np.argmin(e[j0:i + 1]))
 
 
-def hook_at(s, length, cache_dir):
-    """Seconds into the song where its hook starts for a `length`-second excerpt (cached per file)."""
+# ---- where the singing is: the loudest stretch of a song can be an instrumental break (the first ending of
+# ร่มคันเดียวของประธาน played 4.75 s of a guitar solo from "비 내리는 길 위에서"), so the excerpt starts on a sung line ----
+LINE_MIN_LP = -1.0   # a Whisper segment less sure than this (average log-probability) is noise, not a sung line
+WORD_MIN_P = 0.15    # ... and so is a word less likely than this
+
+
+def _g(o, k, d=None):
+    return o.get(k, d) if isinstance(o, dict) else getattr(o, k, d)
+
+
+def sung_lines(segments):
+    """[[start, end], ...] of the sung lines in Whisper segments (with word times): from a line's first word to its
+    last, for the segments Whisper is fairly sure of. Nothing is sung in an instrumental break, so nothing is there."""
+    out = []
+    for sg in segments:
+        if float(_g(sg, "avg_logprob", 0.0)) < LINE_MIN_LP:
+            continue
+        ws = [w for w in (_g(sg, "words") or []) if float(_g(w, "probability", 1.0)) >= WORD_MIN_P
+              and float(_g(w, "end", 0.0)) > float(_g(w, "start", 0.0))]
+        if ws:
+            out.append([round(float(_g(ws[0], "start")), 2), round(float(_g(ws[-1], "end")), 2)])
+    return sorted(out)
+
+
+def scan_vocals(path, lang, model=None):
+    """The sung lines of a song file, heard by Whisper (the app's own model unless one is given)."""
+    if model is None:
+        from . import analyze
+        model = analyze.whisper()
+    a = _read(path, 16000, 1)[:, 0]
+    segs, _ = model.transcribe(a, language=lang if lang in LANGS else None, word_timestamps=True, vad_filter=False,
+                               condition_on_previous_text=False, beam_size=1)
+    return sung_lines(list(segs))
+
+
+def vocals_of(s, cache_dir, model=None):
+    """The song's sung lines: the manifest's "vocals" ([[start, end], ...]) when it has them, else found once with
+    Whisper and kept in the cache per file."""
+    v = s.get("vocals")
+    if isinstance(v, list) and v:
+        try:
+            return [[float(a), float(b)] for a, b in v]
+        except (TypeError, ValueError):
+            pass
     p = path_of(s)
     st = os.stat(p)
-    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:{length:.1f}:v1".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:vocals:v1".encode()).hexdigest()[:12]
+    cp = os.path.join(cache_dir, f"vocals_{key}.json")
+    try:
+        with open(cp, encoding="utf-8") as f:
+            return json.load(f)["vocals"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    lines = scan_vocals(p, s.get("lang"), model)
+    os.makedirs(cache_dir, exist_ok=True)
+    with open(cp, "w", encoding="utf-8") as f:
+        json.dump({"id": s["id"], "vocals": lines}, f)
+    return lines
+
+
+def sung_start(lines, e, length, dur, hop=HOP):
+    """Seconds where a `length`-second excerpt with the most singing starts, or None: on a sung line's start (past the
+    song's first 8% and early enough to end before its last half second), an excerpt sung nearly all through (85%,
+    the breaths between lines aside) over one sung for most of it (60%; less is not taken), then the one with the
+    most voice-band power `e` (a chorus over a verse), moved back to the quietest hop of the 0.8 s before it: the
+    breath before the line."""
+    if not lines or not len(e):
+        return None
+    m = len(e)
+    sung = np.zeros(m, bool)
+    for a, b in lines:
+        sung[max(0, int(a / hop)):max(0, min(m, int(np.ceil(b / hop))))] = True
+    w = max(1, int(round(length / hop)))
+    best = None
+    for a, _ in lines:
+        if a < dur * 0.08 or a + length > dur - 0.5:
+            continue
+        i = int(round(a / hop))
+        if i + w > m:
+            continue
+        cover = float(sung[i:i + w].mean())
+        score = (2 if cover >= 0.85 else 1 if cover >= 0.6 else 0, float(e[i:i + w].mean()), -a)
+        if best is None or score > best[0]:
+            best = (score, i)
+    if best is None or best[0][0] < 1:
+        return None
+    i = best[1]
+    j0 = max(0, i - int(round(0.8 / hop)))
+    return round((j0 + int(np.argmin(e[j0:i + 1]))) * hop, 2)
+
+
+def hook_at(s, length, cache_dir, model=None):
+    """Seconds into the song where a `length`-second excerpt starts (cached per file): on its most sung, fullest line
+    (sung_start), or where the song is loudest when no sung line is known (find_hook)."""
+    p = path_of(s)
+    st = os.stat(p)
+    vk = json.dumps(s.get("vocals") or [])  # sung lines written into the manifest later make a new start
+    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:{length:.1f}:{vk}:v2".encode()).hexdigest()[:12]
     cp = os.path.join(cache_dir, f"hook_{key}.json")
     try:
         with open(cp, encoding="utf-8") as f:
@@ -159,10 +253,18 @@ def hook_at(s, length, cache_dir):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     x = _read(p, AN_SR, 1)[:, 0]
-    at = round(find_hook(vocal_power(x), length) * HOP, 2)
+    e = vocal_power(x)
+    try:
+        lines = vocals_of(s, cache_dir, model)
+    except Exception:  # no Whisper: the loudness hook still gives a start
+        lines = []
+    at = sung_start(lines, e, length, len(x) / AN_SR)
+    sung = at is not None
+    if not sung:
+        at = round(find_hook(e, length) * HOP, 2)
     os.makedirs(cache_dir, exist_ok=True)
     with open(cp, "w", encoding="utf-8") as f:
-        json.dump({"id": s["id"], "length": length, "at": at}, f)
+        json.dump({"id": s["id"], "length": length, "at": at, "sung": sung}, f)
     return at
 
 

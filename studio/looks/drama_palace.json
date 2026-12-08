@@ -38,6 +38,11 @@
   },
   "hook": {
    "tpl": "hook_drama"
+  },
+  "outro": {
+   "tpl": "outro_fx",
+   "fx": "petals",
+   "hold_fps": 24
   }
  },
  "beats": {
@@ -65,8 +70,13 @@
  "audio": {
   "song": {
    "lang": "zh",
-   "mood": ["guofeng", "ancient"],
-   "gain_db": -6
+   "mood": [
+    "guofeng",
+    "ancient"
+   ],
+   "gain_db": -6,
+   "outro": 10.0,
+   "freeze": 3.5
   },
   "music": {
    "mood": "palace",

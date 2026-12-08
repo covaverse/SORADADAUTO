@@ -103,6 +103,67 @@ class FoleySlots(Tmp):
             sound.sfx_event({"name": "nope", "at": 1.0})
 
 
+def peak_hz(x):
+    m = np.abs(np.fft.rfft(x[:, 0]))
+    return float(np.argmax(m)) * SR / len(x)
+
+
+class Tone(Tmp):
+    """A look's tone keeps scary and heavy recordings out of a soft series (the romance series' first cut had
+    thunder under a café scene, power whooshes on its scene changes and a horror sting on its cliffhanger)."""
+
+    def test_what_a_file_name_says(self):
+        k = sound.sound_kind
+        self.assertEqual(k("sfx/stinger/pro_horrific_horror_moment_4.wav"), "horror")
+        self.assertEqual(k("Rain_Thunder_Distant.wav"), "heavy")
+        self.assertEqual(k("whoosh_power_02.wav"), "heavy")
+        self.assertEqual(k("hard-hit.wav"), "heavy")
+        self.assertEqual(k("Lightning strike.wav"), "heavy")     # not "light": gentle
+        self.assertEqual(k("pro_pm_hd_source_39_door_close_long_creak_creaking.flac"), "heavy")
+        self.assertEqual(k("white_noise_sweep.wav"), "")         # "white" is not a hit
+        self.assertEqual(k("airy_whoosh.wav"), "gentle")
+        self.assertEqual(k("Reverse Piano Rise.wav"), "gentle")
+        self.assertEqual(k("whoosh_03.wav"), "")
+
+    def test_which_files_a_tone_plays(self):
+        fs = ["horror_sting.wav", "thunder.wav", "power_whoosh.wav", "airy_whoosh.wav", "whoosh_03.wav"]
+        self.assertEqual(sound.tone_files(fs), fs)                              # product clips, old cut lists
+        self.assertEqual(sound.tone_files(fs, "horror"), fs)
+        self.assertEqual(sound.tone_files(fs, "drama"), fs[1:])
+        self.assertEqual(sound.tone_files(fs, "soft"), ["airy_whoosh.wav"])     # the gentle one first
+        self.assertEqual(sound.tone_files(fs, "soft", gentle_first=False), ["airy_whoosh.wav", "whoosh_03.wav"])
+        self.assertEqual(sound.tone_files(fs[:3] + fs[4:], "soft"), ["whoosh_03.wav"])
+        self.assertEqual(sound.tone_files(fs[:3], "soft"), [])                  # then the made effect plays
+
+    def test_a_soft_look_never_picks_the_heavy_file(self):
+        self.put("sfx", "whoosh", "whoosh_power_hit.wav", sine(300, 0.6))
+        self.put("sfx", "whoosh", "whoosh_airy.wav", sine(1200, 0.6))
+        got = {round(peak_hz(sound.sfx("whoosh", p))) for p in range(4)}
+        self.assertEqual(len(got), 2)                                            # no tone: both take turns
+        for p in range(4):
+            self.assertAlmostEqual(peak_hz(sound.sfx("whoosh", p, "soft")), 1200, delta=20)
+            self.assertAlmostEqual(peak_hz(sound.sfx_event({"name": "whoosh", "at": p + 0.25,
+                                                            "tone": "soft"})[0]), 1200, delta=20)
+
+    def test_a_soft_look_gets_a_made_door_not_a_creak(self):
+        self.put("sfx", "door", "door_close_long_creak.wav", sine(500, 0.8))
+        self.assertAlmostEqual(peak_hz(sound.sfx("door", 0)), 500, delta=20)
+        self.assertTrue(np.allclose(sound.sfx("door", 0, "soft"), sound.standin("door")))
+
+    def test_a_soft_look_gets_the_rain_without_thunder(self):
+        self.put("ambience", "rain", "rain_thunder_close.wav", sine(200, 3.0, 0.2))
+        self.put("ambience", "rain", "rain_on_window.wav", sine(900, 3.0, 0.2))
+        self.assertEqual(len({round(peak_hz(sound.ambience("rain", 2.0, s))) for s in range(4)}), 2)
+        for s in range(4):
+            self.assertAlmostEqual(peak_hz(sound.ambience("rain", 2.0, s, "soft")), 900, delta=20)
+
+    def test_the_looks_tones(self):
+        self.assertEqual(L.load("drama_kdrama")["audio"]["tone"], "soft")
+        self.assertEqual(L.load("drama_horror")["audio"]["tone"], "horror")
+        self.assertIsNone(L.load("drama_palace")["audio"].get("tone"))          # the drama default
+        self.assertEqual(L.load("drama_kdrama")["cuts"]["sfx_gain"], -16)
+
+
 class LibraryPage(Tmp):
     """The Library's sound effects: the foley names are listed and play, and every recorded file says where it came
     from (the sound kit writes a LICENSES.txt into each folder it fills)."""

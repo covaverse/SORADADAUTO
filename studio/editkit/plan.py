@@ -3,7 +3,7 @@
 The cutlist is plain JSON so it can be read and changed by hand. A cutlist saved with "locked": true is drawn as it
 is and never planned again. Times in a shot are seconds in its source clip; "t0" is where the shot starts on the
 output timeline. Every length is a whole number of frames (24 fps) so sound and picture cannot drift."""
-import json, os, re, statistics
+import json, os, re, statistics, zlib
 
 from .. import CACHE, looks as L
 from . import analyze, grade, motion, songs, sound, textkit
@@ -15,7 +15,7 @@ FROM = re.compile(r"^(.+?)_from(\d+(?:\.\d+)?)\.mp4$")
 # natural size of each template (w, h)
 SIZES = {"hook_drama": (1080, 520), "name_modern": (1080, 480), "name_palace": (1080, 520),
          "name_comedy": (1080, 520), "end_card": (1080, 1920), "trans_ink": (1080, 1920),
-         "trans_leak": (1080, 1920), "ep_badge": (420, 200)}
+         "trans_leak": (1080, 1920), "ep_badge": (420, 200), "outro_fx": (1080, 1920)}
 KICKER = {"power": "ซีรีส์จีน", "kdrama": "K-DRAMA", "lakorn": "ละครไทย", "mystery": "คดีปริศนา",
           "horror": "เรื่องหลอน", "classic": "ซีรีส์"}
 CN_DIGIT = "零一二三四五六七八九"
@@ -255,6 +255,10 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
     n_ep = int(ep.get("n") or 1)
     sr = _series(ep)
     stitle = series_title(ep, sr)
+    # the story's own words (titles, summary, places): they choose the song and the ending's effect.
+    # (not "theme": that name is the look's card theme, which goes into the cut list)
+    story_words = " ".join([stitle or "", ep.get("title") or "", ep.get("summary") or "", ep.get("premise") or ""]
+                           + [str(v) for v in (ep.get("locations") or {}).values()])
     variant = lk.get("variant", "classic")
     theme = dict(lk.get("theme") or {})
     beats = lk.get("beats") or {}
@@ -383,6 +387,23 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         t += sh["frames"]
     total = t / FPS
 
+    # ---- ending on a song: the last picture is held longer so the song is heard, as a series' theme is ----
+    so = au.get("song") or {}
+    song_on = bool(so.get("lang") and ec and out and out[last]["cliff"]
+                   and songs.pick(so["lang"], stitle, so.get("mood"), ep.get("song") or (sr or {}).get("song"),
+                                  story_words))
+    if song_on and so.get("outro"):
+        sh = out[last]
+        tail, fz = outro_tail(sh["nt"] / FPS, total, float(so["outro"]), float(so.get("freeze", 3.0)),
+                              float(so.get("max_total", 90.0)), sh["cliff"]["freeze"])
+        if frames(tail) > sh["nt"]:
+            sh["cliff"]["freeze"] = fz
+            sh["nt"] = frames(tail)
+            sh["frames"] = sh["nh"] + sh["n_src"] + sh["nt"]
+            sh["dur"] = round(sh["frames"] / FPS, 4)
+            t = sh["f0"] + sh["frames"]
+            total = t / FPS
+
     for sh in out:
         b = sh.pop("_b")
         t0, live = sh["t0"], sh["t0"] + sh["nh"] / FPS
@@ -414,6 +435,15 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                 scripted = sh.get("sfx_line") == "riser" and live > tf - 4.0  # the script already builds here
                 if ar > live + 0.2 and not scripted:
                     sfx.append({"name": cr.get("sfx", "riser"), "at": ar, "gain": float(cr.get("gain", -14))})
+            oc = _card(lk, "outro")
+            if oc and sh["i"] == last and total - tf > 2.0:
+                # a moving effect over the held ending, the series' own (rain for a rain story, petals in a palace)
+                od = round(total - tf, 3)
+                d = {"fx": outro_fx(oc, story_words), "seed": zlib.crc32((stitle or "").encode("utf-8")) % 9973,
+                     "variant": variant}
+                cards.append({"kind": "outro", "tpl": oc["tpl"], "data": d, "at": tf, "x": 0, "y": 0,
+                              "size": [1080, 1920], "timing": [0.9, round(max(0.2, od - 0.9 - 0.5), 3), 0.5],
+                              "hold_fps": int(oc.get("hold_fps", FPS))})
             if ec and sh["i"] == last:
                 et = [float(x) for x in ec.get("timing", (0.9, 1.9, 0.4))]
                 at = tf + sh["cliff"]["freeze"]
@@ -431,7 +461,9 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
             cards.append({"kind": "trans", "tpl": tpl, "data": {"variant": variant}, "at": round(t0 - ti[0], 3), "x": 0,
                           "y": 0, "size": [1080, 1920], "timing": ti, "hold_fps": 0})
         if sh["trans_in"] != "cut":
-            sfx.append({"name": "whoosh", "at": round(t0 - 0.28, 3), "gain": -13.0})
+            cu = lk.get("cuts") or {}
+            sfx.append({"name": cu.get("sfx", "whoosh"), "at": round(t0 - 0.28, 3),
+                        "gain": float(cu.get("sfx_gain", -13.0))})
 
     # ---- music ----
     mu = (au.get("music") or {})
@@ -448,9 +480,6 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                     music["resume"] = round(sh["cliff"]["at"] + sh["cliff"]["freeze"], 3)
 
     # ---- a song with words (app/songs): only where nobody speaks, the cliffhanger freeze and the end card ----
-    # (not "theme": that name is the look's card theme, which goes into the cut list below)
-    story_words = " ".join([stitle or "", ep.get("title") or "", ep.get("summary") or "", ep.get("premise") or ""]
-                           + [str(v) for v in (ep.get("locations") or {}).values()])
     song = plan_song(out, au.get("song"), ec, last, total, stitle, ep.get("song") or (sr or {}).get("song"), log,
                      story_words)
     if song and music:
@@ -458,6 +487,14 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
 
     # ---- ambience: the place's own sound under each run of shots there ----
     ambience = plan_ambience(out, au.get("ambience"), sr, ep, n_ep)
+
+    # ---- the look's sound tone: a soft look (romance) never plays a horror sting, thunder or a heavy hit
+    # (sound.tone_files); it goes with every effect and the beds ----
+    tone = au.get("tone") or "drama"
+    for e in sfx:
+        e["tone"] = tone
+    if ambience:
+        ambience["tone"] = tone
 
     # ---- subtitles ----
     st = dict(lk.get("subs") or {})
@@ -472,11 +509,37 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
           "shots": out, "cards": sorted(cards, key=lambda c: c["at"]), "sfx": sorted(sfx, key=lambda x: x["at"]),
           "music": music, "song": song, "credits": [song["credit"]] if song and song.get("credit") else [],
           "ambience": ambience, "subs_style": st, "subs": subs,
-          "audio": {"target_lufs": float(au.get("target_lufs", -14))},
+          "audio": {"target_lufs": float(au.get("target_lufs", -14)), "tone": tone},
           "encode": {"max_mb": float((lk.get("encode") or {}).get("max_mb", 44))}, "locked": False}
     if save:
         save_cutlist(job_dir, cl)
     return cl
+
+
+def outro_tail(tail, total, outro, freeze, max_total=90.0, freeze_now=1.8):
+    """(tail, freeze) seconds after the last line when the episode ends on a song: `outro` long (the song heard for a
+    while, like a drama's theme over its last picture), the picture alone for `freeze` of it before the end card,
+    never past `max_total` for the whole clip (a Reel's limit) and never shorter than the ending it had."""
+    room = max_total - (total - tail)
+    new = max(tail, min(outro, room))
+    if new <= tail + 0.01:
+        return tail, freeze_now
+    return round(new, 3), round(max(freeze_now, min(freeze, new - 2.5)), 3)
+
+
+# the ending's moving effect from the story's words (the first that matches), else the look's own
+OUTRO_FX_WORDS = [("rain", r"\brain\w*|\bstorm\w*|umbrella|ฝน|ร่ม"), ("snow", r"\bsnow\w*|\bwinter|หิมะ|ฤดูหนาว"),
+                  ("petals", r"\bblossom\w*|\bpetal\w*|\bpalace|ดอกท้อ|ดอกเหมย|กลีบ|ในวัง|วังหลวง|พระราชวัง")]
+
+
+def outro_fx(oc, story=""):
+    """Which moving effect the ending gets: the look's (`fx`), unless the story calls for one of OUTRO_FX_WORDS and
+    the look allows story effects (`from_story`, on by default)."""
+    if oc.get("from_story", True):
+        for fx, rx in OUTRO_FX_WORDS:
+            if re.search(rx, story or "", re.I):
+                return fx
+    return oc.get("fx", "bokeh")
 
 
 def plan_song(out, so, ec, last, total, key, want=None, log=print, story=""):

@@ -25,6 +25,11 @@
   },
   "name": {
    "tpl": "name_modern"
+  },
+  "outro": {
+   "tpl": "outro_fx",
+   "fx": "bokeh",
+   "hold_fps": 24
   }
  },
  "beats": {
@@ -36,10 +41,14 @@
    "flash": true,
    "sfx": "riser",
    "shake": 0
+  },
+  "CLIFF": {
+   "desat": 0.3
   }
  },
  "cuts": {
-  "location_change": "leak"
+  "location_change": "leak",
+  "sfx_gain": -16
  },
  "subs": {
   "kw_color": "#FF8FB8"
@@ -47,12 +56,19 @@
  "audio": {
   "song": {
    "lang": "ko",
-   "mood": ["romance", "love", "rain"],
-   "gain_db": -6
+   "mood": [
+    "romance",
+    "love",
+    "rain"
+   ],
+   "gain_db": -6,
+   "outro": 10.0,
+   "freeze": 3.5
   },
   "music": {
    "mood": "romance",
    "gain_db": -17
-  }
+  },
+  "tone": "soft"
  }
 }

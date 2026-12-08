@@ -1,0 +1,87 @@
+<!-- A moving effect over an episode's held ending (the frozen last picture, then the end card, with the song):
+     the series' own signature. fx: rain (streaks and soft drops of light), bokeh (soft lights drifting), petals,
+     snow, gold (dust rising). The particles are laid out from the seed (the series title), so every episode of a
+     series ends the same way. Theme: --acc, --acc2.  data: fx, seed, variant   size 1080x1920 -->
+<style>
+.of { position: absolute; inset: 0; overflow: hidden; animation: k-fade-in var(--in) ease-out both; }
+.of .inner { position: absolute; inset: 0; animation: of-out var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+@keyframes of-out { from { opacity: 1; } to { opacity: 0; } }
+.of i { position: absolute; display: block; pointer-events: none; }
+.of i.rn { width: 3px; border-radius: 3px; background: linear-gradient(180deg, rgba(255,255,255,0), rgba(235,245,255,.8));
+  animation: of-fall linear infinite; }
+@keyframes of-fall { from { transform: translate(0, -260px) rotate(12deg); } to { transform: translate(-460px, 2160px) rotate(12deg); } }
+.of i.bk { border-radius: 50%; background: radial-gradient(circle, var(--c) 0%, rgba(255,255,255,0) 68%);
+  animation: of-drift ease-in-out infinite alternate, of-twinkle ease-in-out infinite; }
+@keyframes of-drift { from { transform: translate(0, 0); } to { transform: translate(var(--dx), var(--dy)); } }
+@keyframes of-twinkle { 0%, 100% { opacity: var(--o); } 50% { opacity: calc(var(--o) * .3); } }
+.of i.pt { border-radius: 85% 0 85% 0; background: linear-gradient(135deg, #fff2f6, #ffb8cc 70%, #f58fae);
+  box-shadow: 0 0 10px rgba(255,180,200,.35); animation: of-petal linear infinite; }
+@keyframes of-petal { 0% { transform: translate(0, -140px) rotate(0deg); } 25% { transform: translate(var(--sw), 400px) rotate(110deg); }
+  50% { transform: translate(0, 920px) rotate(200deg); } 75% { transform: translate(var(--sw), 1440px) rotate(300deg); }
+  100% { transform: translate(0, 2080px) rotate(400deg); } }
+.of i.sn { border-radius: 50%; background: radial-gradient(circle, #fff 0%, rgba(255,255,255,.85) 40%, rgba(255,255,255,0) 70%);
+  animation: of-snow linear infinite; }
+@keyframes of-snow { 0% { transform: translate(0, -60px); } 50% { transform: translate(var(--sw), 960px); } 100% { transform: translate(0, 2000px); } }
+.of i.au { border-radius: 50%; background: radial-gradient(circle, #fff8dc 0%, #f4c95d 40%, rgba(244,201,93,0) 70%);
+  animation: of-rise linear infinite, of-twinkle ease-in-out infinite; }
+@keyframes of-rise { from { transform: translate(0, 0); } to { transform: translate(var(--dx), -2200px); } }
+.of .glow { position: absolute; left: -260px; top: -320px; width: 1100px; height: 1100px; border-radius: 50%;
+  background: radial-gradient(circle, var(--acc, rgba(255,214,231,.9)) 0%, rgba(255,255,255,0) 65%); opacity: .22;
+  animation: of-breathe 6s ease-in-out infinite; }
+@keyframes of-breathe { 0%, 100% { opacity: .14; transform: scale(1); } 50% { opacity: .3; transform: scale(1.08); } }
+body.palace .of .glow, body.power .of .glow { background: radial-gradient(circle, rgba(255,214,140,.85) 0%, rgba(255,255,255,0) 65%); }
+body.horror .of .glow { display: none; }
+</style>
+<div class="of"><div class="inner" id="ofx"><div class="glow"></div></div></div>
+<script>
+(function () {
+  var fx = {{{fx}}}, s = ({{{seed}}} >>> 0) || 7;
+  function r() { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }
+  function span(a, b) { return a + (b - a) * r(); }
+  var box = document.getElementById('ofx');
+  var cs = getComputedStyle(document.documentElement);
+  var acc = (cs.getPropertyValue('--acc') || '').trim() || 'rgba(255,214,231,.95)';
+  var acc2 = (cs.getPropertyValue('--acc2') || '').trim() || 'rgba(255,236,200,.95)';
+  function add(cls, css) { var i = document.createElement('i'); i.className = cls; i.style.cssText = css; box.appendChild(i); }
+  function bokeh(n, colors, big) {
+    for (var k = 0; k < n; k++) {
+      var d = span(40, big), dur = span(7, 12);
+      add('bk', 'left:' + span(-60, 1080) + 'px;top:' + span(-60, 1860) + 'px;width:' + d + 'px;height:' + d + 'px;' +
+        '--c:' + colors[k % colors.length] + ';--o:' + span(.18, .45).toFixed(2) + ';--dx:' + span(-90, 90) + 'px;--dy:' + span(-160, -40) + 'px;' +
+        'animation-duration:' + dur.toFixed(2) + 's,' + span(2.5, 5).toFixed(2) + 's;animation-delay:' + (-span(0, dur)).toFixed(2) + 's,' + (-span(0, 5)).toFixed(2) + 's');
+    }
+  }
+  if (fx === 'rain') {
+    for (var k = 0; k < 70; k++) {
+      var dur = span(.55, 1.0);
+      add('rn', 'left:' + span(0, 1560) + 'px;top:0;height:' + span(70, 170) + 'px;opacity:' + span(.22, .6).toFixed(2) + ';' +
+        'animation-duration:' + dur.toFixed(2) + 's;animation-delay:' + (-span(0, dur)).toFixed(2) + 's');
+    }
+    bokeh(12, ['rgba(255,255,255,.9)', acc, acc2], 150);
+  } else if (fx === 'petals') {
+    for (var k = 0; k < 26; k++) {
+      var w = span(22, 46), dur = span(6, 10);
+      add('pt', 'left:' + span(-40, 1100) + 'px;top:0;width:' + w + 'px;height:' + (w * .62) + 'px;--sw:' + span(-110, 110) + 'px;' +
+        'opacity:' + span(.55, .95).toFixed(2) + ';animation-duration:' + dur.toFixed(2) + 's;animation-delay:' + (-span(0, dur)).toFixed(2) + 's');
+    }
+    bokeh(6, ['rgba(255,230,190,.9)', acc], 120);
+  } else if (fx === 'snow') {
+    for (var k = 0; k < 60; k++) {
+      var d = span(6, 18), dur = span(7, 13);
+      add('sn', 'left:' + span(-40, 1100) + 'px;top:0;width:' + d + 'px;height:' + d + 'px;--sw:' + span(-80, 80) + 'px;' +
+        'opacity:' + span(.5, .95).toFixed(2) + ';animation-duration:' + dur.toFixed(2) + 's;animation-delay:' + (-span(0, dur)).toFixed(2) + 's');
+    }
+    bokeh(6, ['rgba(255,255,255,.9)'], 110);
+  } else if (fx === 'gold') {
+    for (var k = 0; k < 46; k++) {
+      var d = span(5, 16), dur = span(6, 11);
+      add('au', 'left:' + span(-40, 1100) + 'px;top:' + span(1800, 2000) + 'px;width:' + d + 'px;height:' + d + 'px;--dx:' + span(-160, 160) + 'px;' +
+        '--o:' + span(.45, .95).toFixed(2) + ';animation-duration:' + dur.toFixed(2) + 's,' + span(1.5, 3.5).toFixed(2) + 's;' +
+        'animation-delay:' + (-span(0, dur)).toFixed(2) + 's,' + (-span(0, 3)).toFixed(2) + 's');
+    }
+    bokeh(6, ['rgba(255,214,140,.9)'], 130);
+  } else {
+    bokeh(18, ['rgba(255,255,255,.9)', acc, acc2], 170);
+  }
+})();
+</script>

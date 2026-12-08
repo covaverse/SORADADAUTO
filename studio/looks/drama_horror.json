@@ -50,7 +50,8 @@
   "ambience": {
    "default": "eerie",
    "gain_db": 1
-  }
+  },
+  "tone": "horror"
  },
  "pace": {
   "dead_max": 2.2,

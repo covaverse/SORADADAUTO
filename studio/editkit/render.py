@@ -336,7 +336,7 @@ def ambience_track(am, dlg, n):
         s1 = min(n, a1 + xf // 2)
         if s1 - s0 < sr // 4:
             continue
-        x = sound.ambience(sg["bed"], (s1 - s0) / sr + 0.05, int(sg.get("seed", k)))
+        x = sound.ambience(sg["bed"], (s1 - s0) / sr + 0.05, int(sg.get("seed", k)), am.get("tone"))
         if x is None:
             continue
         x = x[: s1 - s0].astype(np.float32)

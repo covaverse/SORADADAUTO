@@ -480,9 +480,48 @@ def _fit(name, x, ref):
     return (x * g).astype(np.float32)
 
 
-def user_sfx_path(name, pick=0):
-    """The prepared wav (48 kHz stereo, shaped by _fit) of one recorded effect, or None when there is none."""
-    files = sfx_files(name)
+# ---- a look's sound tone, from what a recorded file's name says it is (the Sonniss/Kenney names are descriptive).
+# On 9 Dec the romance series ร่มคันเดียวของประธาน got thunder under its café scene, power whooshes on its scene
+# changes and a horror sting on its cliffhanger: the owner heard "a scary sound". ----
+_HORROR = ("horror", "horrific", "scary", "creep", "terror", "scream", "ghost", "haunt", "eerie", "demon")
+_HEAVY_IN = ("thunder", "lightning", "explo", "impact", "rumble", "distort", "crash", "smash",
+             "creak")  # every door in app/sfx creaks: a soft look gets the made thump instead
+_HEAVY_WORD = ("hit", "hard", "power", "boom", "slam", "bang", "punch")  # word starts: "white" is not a hit
+_GENTLE = ("soft", "airy", "smooth", "breath", "gentle", "light", "tiny", "chime", "bell", "piano", "glock",
+           "triangle", "string")
+
+
+def sound_kind(path):
+    """'horror', 'heavy', 'gentle' or '' for a recorded file, from its name."""
+    n = os.path.splitext(os.path.basename(path))[0].lower()
+    words = [w for w in re.split(r"[^a-z]+", n) if w]
+    if any(k in n for k in _HORROR):
+        return "horror"
+    if any(k in n for k in _HEAVY_IN) or any(w.startswith(k) for w in words for k in _HEAVY_WORD):
+        return "heavy"
+    if any(k in n for k in _GENTLE):
+        return "gentle"
+    return ""
+
+
+def tone_files(files, tone=None, gentle_first=True):
+    """The files a look's tone may play. None (no tone: product clips, old cut lists) and "horror": all of them;
+    "drama" (the drama default): all but the horror ones; "soft" (romance): neither horror nor heavy ones
+    (thunder, hard hits, power whooshes), and of an effect only its gentle files when it has some (airy whooshes,
+    reverse piano and bells, chimes, strings). [] means the made effect plays instead."""
+    if not tone or tone == "horror":
+        return list(files)
+    keep = [f for f in files if sound_kind(f) != "horror"]
+    if tone == "soft":
+        keep = [f for f in keep if sound_kind(f) != "heavy"]
+        if gentle_first:
+            keep = [f for f in keep if sound_kind(f) == "gentle"] or keep
+    return keep
+
+
+def user_sfx_path(name, pick=0, tone=None):
+    """The prepared wav (48 kHz stereo, shaped by _fit) of one recorded effect the tone allows, or None."""
+    files = tone_files(sfx_files(name), tone)
     if not files:
         return None
     src = files[int(pick or 0) % len(files)]
@@ -497,11 +536,11 @@ def user_sfx_path(name, pick=0):
     return out
 
 
-def sfx(name, pick=0):
-    """[n,2] float32 of a named effect: a recorded one from app/sfx/<name>/ when there is one (pick chooses
-    which, so the same effect does not repeat note for note), else the one made here."""
+def sfx(name, pick=0, tone=None):
+    """[n,2] float32 of a named effect: a recorded one from app/sfx/<name>/ that the look's tone allows (pick
+    chooses which, so the same effect does not repeat note for note), else the one made here."""
     try:
-        p = user_sfx_path(name, pick)
+        p = user_sfx_path(name, pick, tone)
         if p:
             return read_audio(p)
     except Exception:
@@ -530,7 +569,7 @@ def sfx_event(e):
     """(clip, start) for one cutlist effect {name, at}: the pick follows the effect's time, so a re-render
     chooses the same file and the QA copy of the mix matches the real one."""
     pick = int(round(float(e["at"]) * 1000))
-    clip = sfx(e["name"], pick)
+    clip = sfx(e["name"], pick, e.get("tone"))
     return clip, float(e["at"]) - sfx_lead(e["name"], clip)
 
 
@@ -739,10 +778,11 @@ def ambience_files(bed):
                   if f.lower().endswith(AUDIO_EXT) and not f.startswith(".") and os.path.isfile(os.path.join(d, f)))
 
 
-def ambience(bed, dur, seed=0):
+def ambience(bed, dur, seed=0, tone=None):
     """[n,2] of a place's bed for dur seconds (the file is loop-ready: its end runs into its start), starting at a
-    point chosen by seed so two scenes in the same place do not open on the same bird; None without a file."""
-    files = ambience_files(bed)
+    point chosen by seed so two scenes in the same place do not open on the same bird; None without a file. A soft
+    look never gets a bed with thunder in it (tone_files)."""
+    files = tone_files(ambience_files(bed), tone, gentle_first=False)
     if not files:
         return None
     a = read_audio(files[seed % len(files)])
