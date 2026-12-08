@@ -121,6 +121,14 @@ class Prompts(unittest.TestCase):
         self.sr = made_series()
         self.shots = fake_episode(self.sr)["shots"]
 
+    def test_bible_leaves_room_for_everyone_the_plot_names(self):
+        # the rebirth pilot's plot named a fiancé the 4-role genre template has no slot for, and the bible dropped him
+        g = genres.get("cn_rebirth")
+        p = {"title": "t", "logline": "ถูกน้องสาวและคู่หมั้นวางยา", "hook": "h"}
+        txt = prompts.bible(g, p, n_cast=4)
+        self.assertIn("ตัวละครที่พูดได้ 4-5 ตัว ต้องมีทุกคนที่ logline และฮุกข้างบนพูดถึง", txt)
+        self.assertIn("ตัวละครที่พูดได้ 5 ตัว", prompts.bible(g, p, n_cast=5))
+
     def _check(self, pr, sh):
         full = prompting.PREFIX + pr["text"]
         self.assertTrue(pr["fits"])

@@ -37,7 +37,7 @@ logline: {logline}
 สำนวนพูดของตัวละคร: {speech}
 ตัวละครตั้งต้นที่ใช้ได้ (ปรับชื่อ อายุ และรายละเอียดให้เข้ากับเรื่องนี้): {cast_hint}
 เขียนไบเบิลของซีรีส์นี้
-- ตัวละครที่พูดได้ {n_cast} ตัว ชื่อเข้ากับแนวเรื่อง แต่ละตัวมีเป้าหมายและความลับของตัวเอง
+- ตัวละครที่พูดได้ {n_cast} ตัว ต้องมีทุกคนที่ logline และฮุกข้างบนพูดถึง (เช่น คู่หมั้นหรือตัวร้ายที่ลงมือ) ชื่อเข้ากับแนวเรื่อง แต่ละตัวมีเป้าหมายและความลับของตัวเอง
 - หน้าตาแต่ละตัวต่างกันชัดเจนในช็อตโคลสอัพ (อายุ ทรงผม เครื่องประดับ สีชุด) และใส่ชุดเดิมทุกตอน
 - น้ำเสียงของแต่ละตัว (ภาษาอังกฤษสั้นๆ เช่น calm low man's voice) ใช้เหมือนเดิมทุกตอน
 - ความลับใหญ่ของเรื่อง 2-3 ข้อ และตอนที่จะเฉลย
@@ -156,6 +156,9 @@ def pitch(g, idea="", k=3):
                         taboo=_join((g.get("taboo") or []) + [COMMON_RULES]))
 
 
+MAX_CAST = 5  # faces cost meta.ai quota; a plot that names more people than the genre template still gets them all
+
+
 def bible(g, p, episodes=8, seconds=110, n_cast=4):
     cast = g.get("cast") or []
     ex = cast[0] if cast else {"role": "นางเอก", "look": "woman, 24, long black hair, white blouse"}
@@ -163,7 +166,7 @@ def bible(g, p, episodes=8, seconds=110, n_cast=4):
     return BIBLE.format(label=g["label"], era=ERA_TH.get(g.get("era"), ""), episodes=episodes, seconds=seconds,
                         title=p.get("title", ""), logline=p.get("logline", ""), hook=p.get("hook", ""),
                         tropes=_join(g.get("tropes") or []), speech=g.get("speech", ""), cast_hint=hint or "-",
-                        n_cast=n_cast, taboo=_join((g.get("taboo") or []) + [COMMON_RULES]),
+                        n_cast=n_cast if n_cast >= MAX_CAST else f"{n_cast}-{MAX_CAST}", taboo=_join((g.get("taboo") or []) + [COMMON_RULES]),
                         ex_name="หลินเยว่" if g.get("group") == "จีน" else "แพรวา", ex_role=ex["role"],
                         ex_look=ex["look"],
                         ex_voice=(g.get("voices") or {}).get("lead_f") or "clear young woman's voice")
