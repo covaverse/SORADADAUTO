@@ -915,6 +915,14 @@ def render_episode(job_dir, look, log):
         motion.W.stop()
 
 
+def set_credits(ep, credits):
+    """The posted file's song credits (CC BY songs must be credited where the video is posted): kept on the episode
+    and written under the caption the episode is posted with."""
+    from ..editkit import songs
+    ep["credits"] = list(credits or [])
+    ep["caption"] = songs.with_credits(ep.get("caption") or "", ep["credits"])
+
+
 def finish(job_dir, sid, n, ep, log):
     from ..editkit import ff
     sr = load(sid)
@@ -934,6 +942,7 @@ def finish(job_dir, sid, n, ep, log):
         pass
     ep.update(video="final.mp4", cover="cover.jpg" if os.path.exists(cover) else None, out=look,
               render={k: rep.get(k) for k in ("size_mb", "dur", "lufs", "music_under_lu", "fits")}, done=time.time())
+    set_credits(ep, rep.get("credits"))
     save_ep(job_dir, ep)
     mark(sid, n, status=DONE, title=ep["title"], summary=ep.get("summary", ""), cliff=ep.get("cliff", ""),
          video="final.mp4", cover=ep.get("cover"), duration=round(float(rep.get("dur") or 0), 1), look=look,

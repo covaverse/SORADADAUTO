@@ -38,6 +38,11 @@
   "kw_color": "#FFD400"
  },
  "audio": {
+  "song": {
+   "lang": "zh",
+   "mood": ["modern", "love"],
+   "gain_db": -6
+  },
   "music": {
    "mood": "power",
    "gain_db": -16

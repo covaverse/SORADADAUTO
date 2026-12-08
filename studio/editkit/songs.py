@@ -1,0 +1,197 @@
+"""Licensed vocal songs (app/songs/): the owner's Korean and Chinese songs, their licences, and where an edit may use
+one.
+
+A song with words never plays under dialogue (it would fight the actors' lines): an episode uses one only where nobody
+speaks, the cliffhanger freeze and the end card, from the song's hook, like the OST that rolls in at the end of a
+drama episode. CC BY songs must be credited where the video is posted, so an edit that uses a song lists the song's
+credit line (cutlist and report "credits"), and the episode's caption carries it (with_credits).
+
+app/songs/songs.json (git-ignored with the files, like app/sfx):
+  {"songs": [{"id", "file" (relative to app/songs), "title", "artist", "lang" (ko, zh), "mood": [...],
+              "vocal": true, "ai": false, "licence", "url", "credit", "dur", "checked"}]}"""
+import hashlib, json, os, re, subprocess, zlib
+
+import numpy as np
+
+from .. import APP_DIR
+from . import ff, sound
+
+SONGS_DIR = os.path.join(APP_DIR, "songs")
+MANIFEST = os.path.join(SONGS_DIR, "songs.json")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+LANGS = ("ko", "zh", "th", "en", "ja")
+CREDIT_HEAD = "เครดิตเพลง:"  # the caption block the credit lines go under
+AN_SR = 8000                  # the hook is found on an 8 kHz mono copy
+HOP = 0.1                     # seconds per loudness step
+
+
+def path_of(s):
+    """The song's file, only ever inside app/songs."""
+    rel = str((s or {}).get("file") or "")
+    if not rel or os.path.isabs(rel):
+        return None
+    root = os.path.normpath(SONGS_DIR)
+    p = os.path.normpath(os.path.join(root, rel))
+    return p if p.startswith(root + os.sep) else None
+
+
+def all_songs():
+    """The installed songs: manifest entries whose file is there."""
+    try:
+        with open(MANIFEST, encoding="utf-8") as f:
+            m = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for s in (m.get("songs") if isinstance(m, dict) else None) or []:
+        if not isinstance(s, dict) or not ID_RE.fullmatch(str(s.get("id") or "")):
+            continue
+        p = path_of(s)
+        if p and os.path.isfile(p) and s.get("lang") in LANGS:
+            out.append(s)
+    return out
+
+
+def by_id(song_id):
+    return next((s for s in all_songs() if s["id"] == song_id), None)
+
+
+# the words in a story that call for a song's mood (English from the places, Thai from the script), and how much a
+# match says: rain or a palace sets a story apart, love is in nearly every one. A mood not listed here (warm, light:
+# words the places use for their lighting) is never matched.
+MOOD_WORDS = {
+    "rain": (r"\brain\w*|\bstorm\w*|umbrella|ฝน|ร่ม", 2),
+    "farewell": (r"farewell|goodbye|ลาก่อน|จากลา|บอกลา|จากไป", 2),
+    "confession": (r"confess\w*|สารภาพ|บอกรัก", 2),
+    "ancient": (r"\bancient|\bpalace|\bdynasty|\bemperor|วัง|โบราณ|ฮ่องเต้|องค์ชาย", 2),
+    "guofeng": (r"\bhanfu|\bjianghu|\bsect\b|ยุทธภพ|สำนัก|ชุดฮั่น", 2),
+    "sad": (r"\bsad\w*|\btears?\b|\bgrief|เศร้า|น้ำตา", 1),
+    "comfort": (r"comfort\w*|\bheal\w*|ปลอบ|เยียวยา", 1),
+    "love": (r"\blove\w*|\blover|รัก|แฟน", 1),
+    "romance": (r"\broman\w*|โรแมนติก|เดท", 1),
+    "modern": (r"\bceo\b|\bcompany|\boffice|ประธาน|บริษัท", 1),
+}
+
+
+def theme_score(s, theme):
+    """How strongly the story's own words call for the song: for each of its moods, the times its words come up
+    (counted to 3) times how much that mood sets a story apart."""
+    t = theme or ""
+    score = 0
+    for m in s.get("mood") or []:
+        if m in MOOD_WORDS:
+            rx, w = MOOD_WORDS[m]
+            score += min(3, len(re.findall(rx, t, re.I))) * w
+    return score
+
+
+def pick(lang, key, mood=None, want=None, theme=""):
+    """The song for an edit, or None: `want` (an id the owner chose) when it is installed in that language; else the
+    language's vocal song that best fits: the most of its moods called for by the story's words (`theme`: the series
+    and episode titles, the places), then the most shared with the look's `mood`, ties settled by `key` (the series
+    title, so every episode of a series ends on the same song, its theme)."""
+    cands = [s for s in all_songs() if s.get("lang") == lang and s.get("vocal", True)]
+    if want:
+        hit = next((s for s in cands if s["id"] == want), None)
+        if hit:
+            return hit
+    if not cands:
+        return None
+    score = {s["id"]: (theme_score(s, theme), len(set(s.get("mood") or []) & set(mood or []))) for s in cands}
+    best = max(score.values())
+    cands = sorted((s for s in cands if score[s["id"]] == best), key=lambda s: s["id"])
+    return cands[zlib.crc32((key or "").encode("utf-8")) % len(cands)]
+
+
+def _read(path, sr, channels, start=None, dur=None):
+    a = [ff.FFMPEG, "-v", "error"]
+    if start:
+        a += ["-ss", f"{start:.3f}"]
+    a += ["-i", path]
+    if dur:
+        a += ["-t", f"{dur:.3f}"]
+    a += ["-vn", "-ac", str(channels), "-ar", str(sr), "-f", "f32le", "-"]
+    r = subprocess.run(a, capture_output=True, creationflags=ff.FLAGS, timeout=300)
+    x = np.frombuffer(r.stdout, np.float32)
+    return x[: len(x) // channels * channels].reshape(-1, channels).copy()
+
+
+def vocal_power(x, sr=AN_SR, hop=HOP):
+    """Power per `hop` seconds in the voice's band (200-3500 Hz) of a mono signal."""
+    n = int(sr * hop)
+    m = len(x) // n
+    if m < 1:
+        return np.zeros(0, np.float32)
+    fr = x[: m * n].reshape(m, n) * np.hanning(n)
+    spec = np.abs(np.fft.rfft(fr, axis=1)) ** 2
+    f = np.fft.rfftfreq(n, 1 / sr)
+    return spec[:, (f >= 200) & (f <= 3500)].sum(axis=1).astype(np.float32)
+
+
+def find_hook(e, length, hop=HOP):
+    """Index (in hops) where the loudest `length` seconds of voice-band power start, looked for between 15% and 90%
+    of the song (the chorus, where the singer and the band are fullest), then moved back to the quietest hop of the
+    1.2 s before it: the breath before the phrase, so the song comes in on a phrase and not in the middle of a word."""
+    m = len(e)
+    w = max(1, int(round(length / hop)))
+    if m <= w + 2:
+        return 0
+    c = np.concatenate([[0.0], np.cumsum(e, dtype=np.float64)])
+    mean = (c[w:] - c[:-w]) / w                 # window starting at each hop
+    lo = int(m * 0.15)
+    hi = min(len(mean), max(lo + 1, int(m * 0.90) - w))
+    if hi <= lo:
+        lo, hi = 0, len(mean)
+    i = lo + int(np.argmax(mean[lo:hi]))
+    j0 = max(0, i - int(round(1.2 / hop)))
+    return j0 + int(np.argmin(e[j0:i + 1]))
+
+
+def hook_at(s, length, cache_dir):
+    """Seconds into the song where its hook starts for a `length`-second excerpt (cached per file)."""
+    p = path_of(s)
+    st = os.stat(p)
+    key = hashlib.sha1(f"{s['id']}:{st.st_size}:{int(st.st_mtime)}:{length:.1f}:v1".encode()).hexdigest()[:12]
+    cp = os.path.join(cache_dir, f"hook_{key}.json")
+    try:
+        with open(cp, encoding="utf-8") as f:
+            return float(json.load(f)["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    x = _read(p, AN_SR, 1)[:, 0]
+    at = round(find_hook(vocal_power(x), length) * HOP, 2)
+    os.makedirs(cache_dir, exist_ok=True)
+    with open(cp, "w", encoding="utf-8") as f:
+        json.dump({"id": s["id"], "length": length, "at": at}, f)
+    return at
+
+
+def clip(s, start, dur, fade_in=0.3, fade_out=1.6):
+    """[n,2] at sound.SR: dur seconds of the song from start, faded in and out (no click at either end)."""
+    n = int(round(dur * sound.SR))
+    x = _read(path_of(s), sound.SR, 2, start, dur + 0.1)[:n]
+    if len(x) < n:
+        x = np.pad(x, ((0, n - len(x)), (0, 0)))
+    fi = min(int(fade_in * sound.SR), n // 2)
+    fo = min(int(fade_out * sound.SR), n // 2)
+    if fi:
+        x[:fi] *= np.linspace(0, 1, fi, dtype=np.float32)[:, None]
+    if fo:
+        x[-fo:] *= np.linspace(1, 0, fo, dtype=np.float32)[:, None]
+    return x
+
+
+def credit_of(s):
+    return " ".join(str(s.get("credit") or "").split())
+
+
+def with_credits(caption, credits):
+    """The caption with its song credits block replaced by these credit lines (none: the block taken out)."""
+    text = caption or ""
+    i = text.find(CREDIT_HEAD)
+    if i >= 0:
+        text = text[:i].rstrip()
+    lines = [c for c in dict.fromkeys(" ".join(str(c).split()) for c in credits or []) if c]
+    if not lines:
+        return text
+    return (text + "\n\n" if text else "") + CREDIT_HEAD + "\n" + "\n".join(lines)

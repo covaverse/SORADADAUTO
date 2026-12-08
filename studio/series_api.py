@@ -587,6 +587,12 @@ def series_use(sid, n):
         pass
     ep, p = _episode_json(e)
     ep["out"] = lid
+    try:  # the song credits of the file that is now the posted one
+        with open(os.path.join(d, "edit", "out", f"{lid}.json"), encoding="utf-8") as f:
+            credits = json.load(f).get("credits") or []
+    except (OSError, ValueError, AttributeError):
+        credits = []
+    engine.set_credits(ep, credits)
     engine.save_ep(d, ep)
     engine.mark(sid, n, look=lid)
     return jsonify({"ok": True, "look": lid})

@@ -269,6 +269,17 @@ def mix(job_dir, cl, cache, log):
         auto[-fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
         mus = bed * (sound.db(mu.get("gain_db", -22)) * g * auto)[:, None]
         track += mus
+    sg, song_used = cl.get("song"), None
+    if sg:  # a song with words, where nobody speaks (plan.plan_song): levelled as the bed is, then the look's gain
+        from . import songs
+        s = songs.by_id(sg.get("id"))
+        if s:
+            x = songs.clip(s, float(sg.get("start") or 0.0), float(sg["dur"]))
+            x = _norm_lufs(x, -14.0, cache)
+            sound.place(track, x, float(sg["at"]), float(sg.get("gain_db", -6.0)))
+            song_used = s["id"]
+        else:
+            log(f"ไม่มีเพลง {sg.get('id')} ในเครื่องแล้ว ตัดต่อโดยไม่มีเพลงนี้")
     amb = ambience_track(cl.get("ambience"), dlg, n)
     if amb is not None:
         track += amb
@@ -305,6 +316,7 @@ def mix(job_dir, cl, cache, log):
                 stats[f"{k}_lufs"] = lv[k]
                 stats[f"{k}_under_lu"] = round(d - lv[k], 1) if d and lv[k] else None
         stats["dialog_lufs"] = d
+    stats["song"] = song_used
     return out, own, stats
 
 
@@ -518,7 +530,8 @@ def render(job_dir, look_id, log=print, replan=False, cutlist=None, make_sheet=T
     rep = qa(out, cl)
     rep.update(mstats)
     rep.update(look=look_id, kbps=kbps, took=round(time.time() - t_start, 1), music_file=own,
-               cards=[c["tpl"] for c in cds], skipped_cards=len(cl.get("cards") or []) - len(cds), t=time.time())
+               cards=[c["tpl"] for c in cds], skipped_cards=len(cl.get("cards") or []) - len(cds), t=time.time(),
+               credits=list(cl.get("credits") or []) if rep.get("song") else [])  # a song's credit, if it played
     if make_sheet:
         try:
             rep["sheet"] = os.path.basename(sheet(out, cl, os.path.join(outdir, f"{look_id}_sheet.jpg")))

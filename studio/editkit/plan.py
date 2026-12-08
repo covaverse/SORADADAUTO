@@ -5,8 +5,8 @@ is and never planned again. Times in a shot are seconds in its source clip; "t0"
 output timeline. Every length is a whole number of frames (24 fps) so sound and picture cannot drift."""
 import json, os, re, statistics
 
-from .. import looks as L
-from . import analyze, grade, motion, sound, textkit
+from .. import CACHE, looks as L
+from . import analyze, grade, motion, songs, sound, textkit
 
 VERSION = 1
 FPS = 24
@@ -447,6 +447,15 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                 if sh["nt"] / FPS > sh["cliff"]["freeze"] + 0.5:
                     music["resume"] = round(sh["cliff"]["at"] + sh["cliff"]["freeze"], 3)
 
+    # ---- a song with words (app/songs): only where nobody speaks, the cliffhanger freeze and the end card ----
+    # (not "theme": that name is the look's card theme, which goes into the cut list below)
+    story_words = " ".join([stitle or "", ep.get("title") or "", ep.get("summary") or "", ep.get("premise") or ""]
+                           + [str(v) for v in (ep.get("locations") or {}).values()])
+    song = plan_song(out, au.get("song"), ec, last, total, stitle, ep.get("song") or (sr or {}).get("song"), log,
+                     story_words)
+    if song and music:
+        music["resume"] = None  # the bed does not come back under the song
+
     # ---- ambience: the place's own sound under each run of shots there ----
     ambience = plan_ambience(out, au.get("ambience"), sr, ep, n_ep)
 
@@ -461,12 +470,38 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
                     "vignette": float(gr.get("vignette", 0)), "grain": float(gr.get("grain", 0)),
                     "sharpen": float(gr.get("sharpen", 0.3))},
           "shots": out, "cards": sorted(cards, key=lambda c: c["at"]), "sfx": sorted(sfx, key=lambda x: x["at"]),
-          "music": music, "ambience": ambience, "subs_style": st, "subs": subs,
+          "music": music, "song": song, "credits": [song["credit"]] if song and song.get("credit") else [],
+          "ambience": ambience, "subs_style": st, "subs": subs,
           "audio": {"target_lufs": float(au.get("target_lufs", -14))},
           "encode": {"max_mb": float((lk.get("encode") or {}).get("max_mb", 44))}, "locked": False}
     if save:
         save_cutlist(job_dir, cl)
     return cl
+
+
+def plan_song(out, so, ec, last, total, key, want=None, log=print, story=""):
+    """The look's song (audio.song: {lang, mood, gain_db, after_hit, min}) over the last shot's cliffhanger freeze and
+    the end card, from the song's hook, or None: no song installed in that language, no end card, or too short a
+    stretch. Nobody speaks there (the last line ends where the freeze starts), so the words never meet the dialogue.
+    story: the story's words, for the song that fits it best (songs.pick)."""
+    so = so or {}
+    cliff = out[last]["cliff"] if out and 0 <= last < len(out) else None
+    if not (so.get("lang") and cliff and ec and cliff.get("at") is not None):
+        return None
+    at = round(cliff["at"] + float(so.get("after_hit", 0.25)), 3)
+    dur = round(total - at, 3)
+    if dur < float(so.get("min", 2.5)):
+        return None
+    s = songs.pick(so["lang"], key, so.get("mood"), want, story)
+    if not s:
+        return None
+    try:
+        start = songs.hook_at(s, dur, os.path.join(CACHE, "songs"))
+    except Exception as e:
+        log(f"หาท่อนฮุกของเพลง {s['id']} ไม่ได้ ({e}) ไม่ใส่เพลง")
+        return None
+    return {"id": s["id"], "title": s.get("title", ""), "start": start, "at": at, "dur": dur,
+            "gain_db": float(so.get("gain_db", -6)), "credit": songs.credit_of(s)}
 
 
 def plan_ambience(out, ac, sr, ep, n_ep):

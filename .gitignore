@@ -61,3 +61,5 @@ sfx/
 # recorded ambience beds and instrument samples (Sonniss licence: never share the files)
 ambience/
 music_kit/
+# licensed vocal songs and their credits manifest (the owner's copies; Pixabay's licence forbids sharing the files)
+songs/

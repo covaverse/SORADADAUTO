@@ -63,6 +63,11 @@
   "kw_color": "#FFD76A"
  },
  "audio": {
+  "song": {
+   "lang": "zh",
+   "mood": ["guofeng", "ancient"],
+   "gain_db": -6
+  },
   "music": {
    "mood": "palace",
    "gain_db": -16
