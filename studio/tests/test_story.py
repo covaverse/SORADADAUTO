@@ -617,6 +617,36 @@ class Offline(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()["n"], 2)
 
+    def test_api_a_recut_in_the_episode_look_can_become_its_file(self):
+        sr = engine.new_series("cn_rebirth")
+        sid, job = sr["id"], f"drama-{sr['id']}-ep01"
+        engine.update(sid, lambda s: s.update(stage="ready", cast=made_series()["cast"][:2],
+                                              episodes=[{"n": 1, "job": job, "status": engine.DONE}]))
+        d = os.path.join(self.jobs, job)
+        os.makedirs(os.path.join(d, "edit", "out"))
+        with open(os.path.join(d, "episode.json"), "w", encoding="utf-8") as f:
+            json.dump({"n": 1, "title": "ตอนแรก", "shots": [], "out": "drama_palace"}, f)
+        out, final = os.path.join(d, "edit", "out", "drama_palace.mp4"), os.path.join(d, "final.mp4")
+        for p in (out, final):                                      # the engine's own edit, copied to final.mp4
+            with open(p, "wb") as f:
+                f.write(b"first cut")
+        c, url = self.client(), f"/api/studio/series/{sid}/ep/1"
+        r = c.get(url).get_json()
+        self.assertEqual((r["look"], r["outs"], r["newer"]), ("drama_palace", ["drama_palace"], []))
+        with open(out, "wb") as f:                                  # cut again in the same look, same size
+            f.write(b"first cuT")
+        st = os.stat(final)
+        os.utime(out, (st.st_atime + 5, st.st_mtime + 5))
+        self.assertEqual(c.get(url).get_json()["newer"], ["drama_palace"])
+        with open(out, "wb") as f:                                  # and with new sound effects
+            f.write(b"cut again with the recorded sounds")
+        self.assertEqual(c.get(url).get_json()["newer"], ["drama_palace"])
+        with mock.patch("studio.library.index._posts", lambda: {}):
+            self.assertEqual(c.post(url + "/use", json={"look": "drama_palace"}).status_code, 200)
+        self.assertEqual(c.get(url).get_json()["newer"], [])
+        with open(final, "rb") as f:
+            self.assertEqual(f.read(), b"cut again with the recorded sounds")
+
     def test_api_add_a_character(self):
         sr = engine.new_series("cn_rebirth")
         sid, setup = sr["id"], (sr["id"], engine.setup_job(sr["id"]), 0)

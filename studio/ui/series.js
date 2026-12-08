@@ -476,12 +476,15 @@ async function episode(view, sid, n) {
 
 function recutBox(e, looks, label, running, refresh) {
   const sel = h('select', { class: 'field', 'aria-label': 'ลุคตัดต่อ', 'data-keep': 'recut-look' }, ...looks.map(l => h('option', { value: l.id, selected: l.id === e.look }, l.label)));
+  const newer = new Set(e.newer || []);  // cut again after it became the episode's file
   const outs = (e.outs || []).map(id => h('li', null,
     h('a', { href: `/api/studio/series/${e.sid}/ep/${e.n}/out/${id}.mp4`, target: '_blank', rel: 'noopener' }, label(id)),
-    id === e.look ? h('span', { class: 'ok-note' }, ' ใช้เป็นไฟล์ตอนอยู่') : h('button', { type: 'button', class: 'btn', disabled: e.busy, onclick: async () => {
-      await post(`/api/studio/series/${e.sid}/ep/${e.n}/use`, { look: id }, `ตอนนี้ใช้ลุค ${label(id)} แล้ว`);
-      refresh();
-    } }, 'ใช้เป็นไฟล์ตอน')));
+    id === e.look && !newer.has(id) ? h('span', { class: 'ok-note' }, ' ใช้เป็นไฟล์ตอนอยู่') : [
+      id === e.look ? h('span', { class: 'small muted' }, ' ตัดใหม่แล้ว ไฟล์ตอนยังเป็นแบบก่อน ') : null,
+      h('button', { type: 'button', class: 'btn', disabled: e.busy, onclick: async () => {
+        await post(`/api/studio/series/${e.sid}/ep/${e.n}/use`, { look: id }, `ตอนนี้ใช้ลุค ${label(id)} แล้ว`);
+        refresh();
+      } }, id === e.look ? 'ใช้ไฟล์ที่ตัดใหม่' : 'ใช้เป็นไฟล์ตอน')]));
   const busyLooks = [...running.keys()].map(label).join(', ');
   return h('div', { class: 'ep-recut' },
     h('h3', null, 'ตัดต่อใหม่'),

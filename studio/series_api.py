@@ -39,6 +39,16 @@ def _look_ok(lid):
         return False
 
 
+def _same_as_final(d, out):
+    """Is this edit/out file the episode's final.mp4? "use" copies it there, so the copy is never older or a
+    different size; a recut writes a new out file that is newer than final.mp4 (and almost always another size)."""
+    try:
+        a, b = os.stat(out), os.stat(os.path.join(d, "final.mp4"))
+    except OSError:
+        return False
+    return a.st_size == b.st_size and a.st_mtime <= b.st_mtime + 1
+
+
 def _tasks():
     return list((g("tasks") or {}).values())
 
@@ -375,18 +385,20 @@ def series_episode_get(sid, n):
                       "media": f"/api/studio/series/{sid}/ep/{n}/shot/{k}.mp4" if has else None,
                       "head": ((ep.get("cut") or {}).get("head_trim") or {}).get(str(s.get("n") or k + 1)),
                       "end": ((ep.get("cut") or {}).get("end") or {}).get(str(s.get("n") or k + 1))})
-    outs = []
+    outs, newer = [], []
     od = os.path.join(d, "edit", "out")
     if os.path.isdir(od):
         for fn in sorted(os.listdir(od)):
             if fn.endswith(".mp4") and _look_ok(fn[:-4]):
                 outs.append(fn[:-4])
+                if not _same_as_final(d, os.path.join(od, fn)):
+                    newer.append(fn[:-4])  # cut again since it became the episode's file (or never was)
     return jsonify({"sid": sid, "n": n, "job": e["job"], "title": ep.get("title"), "hook": ep.get("hook"),
                     "cast": names, "paused": e.get("paused"),
                     "summary": ep.get("summary"), "cliff": ep.get("cliff"), "caption": ep.get("caption"),
                     "lint": ep.get("lint") or [], "doctor": ep.get("doctor") or [], "parse": ep.get("parse"),
                     "retakes_used": ep.get("retakes_used") or 0, "look": ep.get("out") or ep.get("look"),
-                    "outs": outs, "status": e.get("status"), "busy": t["busy"], "log": t["log"],
+                    "outs": outs, "newer": newer, "status": e.get("status"), "busy": t["busy"], "log": t["log"],
                     "error": e.get("error") or t.get("error"), "shots": shots,
                     "media_url": f"/api/studio/series/{sid}/ep/{n}/final.mp4" if os.path.exists(os.path.join(d, "final.mp4")) else None,
                     "cover_url": f"/api/studio/series/{sid}/ep/{n}/cover.jpg" if os.path.exists(os.path.join(d, "cover.jpg")) else None})

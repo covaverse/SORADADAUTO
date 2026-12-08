@@ -114,7 +114,7 @@ async function sfx(view) {
       onclick: () => play(b, files.length ? files[0].url : s.url) },
     h('span', { class: 'sfx-play' }, icon('i-play')), h('b', null, s.label),
     h('span', { class: 'muted small' }, files.length ? `${s.use} · เสียงจริง ${files.length} แบบ` : s.use));
-    if (!files.length) return b;
+    if (!files.length) return h('div', { class: 'sfx-cell' }, b);  // keeps its height next to cards with chips
     const chip = (label, url, aria, title) => {
       const c = h('button', { type: 'button', class: 'sfx-var', 'aria-label': aria, title, onclick: () => play(c, url) }, label);
       return c;
