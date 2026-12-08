@@ -179,15 +179,19 @@ def all_substrings_to_prime(line, segs):
 def build_ass(events, style, path, w=1080, h=1920):
     """events: [{s, e, lines, kw: [words]}] on the output timeline."""
     st = style
-    bold = -1 if int(st.get("weight", 600)) >= 700 and st.get("ass_font", "").find(" ") < 0 else 0
+    # "Kanit SemiBold" names its own weight; "Mitr"/"Bai Jamjuree" at 700 need the bold flag (ass_bold overrides)
+    bold = -1 if st.get("ass_bold", int(st.get("weight", 600)) >= 700 and " " not in st.get("ass_font", "")) else 0
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n"
             "YCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
             "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, "
             "Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n" % (w, h))
     shadow = st.get("shadow", "#000000@120")
+    # box: an opaque plate behind each line (BorderStyle 3: the outline colour fills the box, outline = padding)
+    bs, edge, pad, shp = ((3, st["box"], st.get("box_pad", 14), 0) if st.get("box")
+                          else (1, st["outline"], st["outline_px"], st.get("shadow_px", 2)))
     head += (f"Style: Sub,{st.get('ass_font', st['font'])},{st['size']},{ass_color(st['color'])},&H000000FF,"
-             f"{ass_color(st['outline'])},{ass_color(shadow)},{bold},0,0,0,100,100,0.5,0,1,{st['outline_px']},"
-             f"{st.get('shadow_px', 2)},2,60,60,{h - int(st['y'])},1\n\n")
+             f"{ass_color(edge)},{ass_color(shadow)},{bold},0,0,0,100,100,0.5,0,{bs},{pad},"
+             f"{shp},2,60,60,{h - int(st['y'])},1\n\n")
     head += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     kwc = ass_color(st.get("kw_color", "#FFD400"))
     base = ass_color(st["color"])

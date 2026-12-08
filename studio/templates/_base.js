@@ -2,6 +2,22 @@
 // data-fit-lines="2" allows wrapping into that many lines instead. window.__ready resolves after fonts load and
 // fitting is done; the renderer waits for it before taking any frame.
 (function () {
+  // Lines the text of el is laid out on, counted from the text itself (padding and inline-block boxes around the
+  // text don't count): fragments whose middles sit within half a line of each other are one line.
+  function textLines(el) {
+    var walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), n, mids = [];
+    while ((n = walk.nextNode())) {
+      if (!n.nodeValue.trim()) continue;
+      var r = document.createRange();
+      r.selectNodeContents(n);
+      Array.prototype.forEach.call(r.getClientRects(), function (q) {
+        if (q.width < 1 || q.height < 1) return;
+        var mid = q.top + q.height / 2;
+        if (!mids.some(function (m) { return Math.abs(m - mid) < q.height * 0.45; })) mids.push(mid);
+      });
+    }
+    return mids.length || 1;
+  }
   function fit(el) {
     var max = parseFloat(el.getAttribute('data-fit')) || el.parentNode.clientWidth;
     var lines = parseInt(el.getAttribute('data-fit-lines') || '1', 10);
@@ -12,9 +28,8 @@
     el.style.maxWidth = (lines > 1 ? max : 99999) + 'px';
     if (lines <= 1) el.style.whiteSpace = 'nowrap';
     for (var i = 0; i < 60 && size > minSize; i++) {
-      var lh = parseFloat(getComputedStyle(el).lineHeight) || size * 1.3;
       var tooWide = el.scrollWidth > max + 1;
-      var tooTall = lines > 1 && el.scrollHeight > lh * lines + 4;
+      var tooTall = lines > 1 && textLines(el) > lines;
       if (!tooWide && !tooTall) break;
       size *= 0.95;
       el.style.fontSize = size + 'px';
@@ -62,10 +77,22 @@
       el.innerHTML = el.innerHTML.replace(/\[([^\]]+)\]/g, '<em class="kw">$1</em>');
     });
   }
+  // data-maxh="px": a stack taller than this (its rows' layout boxes plus data-maxh-pad for shadows and tilt)
+  // is scaled down from its top centre. Layout sizes, not on-screen rects: entrance animations are mid-flight here.
+  function maxh() {
+    document.querySelectorAll('[data-maxh]').forEach(function (el) {
+      var lim = parseFloat(el.getAttribute('data-maxh'));
+      if (!(lim > 0)) return;
+      var bottom = 0;
+      Array.prototype.forEach.call(el.children, function (c) { bottom = Math.max(bottom, c.offsetTop + c.offsetHeight); });
+      var need = bottom + (parseFloat(el.getAttribute('data-maxh-pad')) || 0);
+      if (need > lim) { el.style.transformOrigin = '50% 0'; el.style.scale = String(Math.max(0.6, lim / need).toFixed(4)); }
+    });
+  }
   window.__ready = new Promise(function (res) {
     function go() {
       document.fonts.ready.then(function () {
-        try { words(); kw(); document.querySelectorAll('[data-fit]').forEach(fit); stagger(); } catch (e) {}
+        try { words(); kw(); document.querySelectorAll('[data-fit]').forEach(fit); stagger(); maxh(); } catch (e) {}
         res(true);
       });
     }

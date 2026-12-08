@@ -152,5 +152,44 @@ class CardTemplating(unittest.TestCase):
         self.assertIn("EP1 · นิล", page)
 
 
+class CardFrames(unittest.TestCase):
+    """A card's hold must never freeze a reveal halfway: the intro runs on until the last entrance lands."""
+
+    def plan(self, *a, **k):
+        from studio.editkit.motion_worker import frame_plan
+        return frame_plan(*a, **k)
+
+    def shown(self, fr):
+        return sum(d for _, d, _ in fr)
+
+    def test_plain_card(self):
+        fr = self.plan(0.45, 2.4, 0.3, 30)
+        self.assertEqual(sum(1 for f in fr if f[2]), 1)                # one held frame
+        self.assertEqual(sum(1 for f in fr if not f[2] and f[0] < 0.45), 14)
+        self.assertAlmostEqual(self.shown(fr), 0.45 + 2.4 + 0.3 + 1 / 30, places=6)
+
+    def test_late_reveal_extends_the_intro(self):
+        fr = self.plan(0.45, 2.4, 0.3, 30, settle=1.05)
+        moving = [t for t, _, held in fr if not held and t < 0.45 + 2.4]
+        self.assertGreaterEqual(max(moving), 1.0)                      # frames keep moving until 1.05 s
+        held = [f for f in fr if f[2]]
+        self.assertEqual(len(held), 1)
+        self.assertGreaterEqual(held[0][0], 1.05 - 1 / 30)
+        self.assertAlmostEqual(self.shown(fr), 0.45 + 2.4 + 0.3 + 1 / 30, places=6)
+
+    def test_reveal_never_eats_the_whole_hold(self):
+        fr = self.plan(0.3, 0.6, 0.2, 30, settle=5)
+        held = [f for f in fr if f[2]]
+        self.assertEqual(len(held), 1)
+        self.assertGreaterEqual(held[0][1], 0.25 - 1e-6)                # at least a quarter second held
+        self.assertAlmostEqual(self.shown(fr), 0.3 + 0.6 + 0.2 + 1 / 30, places=6)
+
+    def test_hold_fps(self):
+        fr = self.plan(0.55, 2.0, 0.3, 30, hold_fps=10, settle=0.8)
+        held = [f for f in fr if f[2]]
+        self.assertTrue(17 <= len(held) <= 18)                          # 1.75 s of hold at 10 fps
+        self.assertAlmostEqual(self.shown(fr), 0.55 + 2.0 + 0.3 + 1 / 30, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()

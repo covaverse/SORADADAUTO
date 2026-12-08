@@ -576,16 +576,39 @@ def place(track, clip, at, gain_db=0.0):
     track[i:i + len(clip)] += clip * db(gain_db)
 
 
-def loudnorm(src, dst, target=-14.0, tp=-1.5, lra=11.0):
-    """Two-pass EBU R128 normalisation (linear when possible) to an AAC-ready wav."""
-    err = ff.run_stats(["-i", src, "-af", f"loudnorm=I={target}:TP={tp}:LRA={lra}:print_format=json", "-f", "null", "-"])
+def _ln_json(err):
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", err, re.S)
-    if not m:
+    return json.loads(m.group(0)) if m else None
+
+
+def loudnorm(src, dst, target=-14.0, tp=-1.5, lra=11.0):
+    """Two-pass EBU R128 normalisation to an AAC-ready wav with ONE gain for the whole clip. ffmpeg's loudnorm
+    drops to its dynamic mode (the voice pumps up and down) whenever that gain would push the true peak over tp,
+    so the peaks are taken down by a limiter first; then the linear pass holds."""
+    j = _ln_json(ff.run_stats(["-i", src, "-af", f"loudnorm=I={target}:TP={tp}:LRA={lra}:print_format=json", "-f", "null", "-"]))
+    if not j:
         ff.run(["-i", src, "-af", f"loudnorm=I={target}:TP={tp}:LRA={lra}", "-ar", str(SR), dst])
         return None
-    j = json.loads(m.group(0))
+    gain = target - float(j["input_i"])
+    if float(j["input_tp"]) + gain > tp - 0.3:
+        lim = os.path.splitext(dst)[0] + "_lim.wav"
+        ceiling = 10 ** ((tp - 1.0) / 20)  # sample-peak ceiling, 1 dB under the true-peak target
+        pre = gain
+        for _ in range(6):  # limiting eats loudness, so push in a little more until the limited mix is at target
+            ff.run(["-i", src, "-af", f"volume={pre:.2f}dB,alimiter=limit={ceiling:.4f}:attack=3:release=80:level=0:latency=1",
+                    "-c:a", "pcm_f32le", lim])
+            jl = _ln_json(ff.run_stats(["-i", lim, "-af", f"loudnorm=I={target}:TP={tp}:LRA={lra}:print_format=json",
+                                        "-f", "null", "-"]))
+            if not jl:
+                break
+            j, short = jl, target - float(jl["input_i"])
+            if short < 0.25:
+                break
+            pre += short * 1.35
+        src = lim
     af = (f"loudnorm=I={target}:TP={tp}:LRA={lra}:measured_I={j['input_i']}:measured_TP={j['input_tp']}:"
           f"measured_LRA={j['input_lra']}:measured_thresh={j['input_thresh']}:offset={j['target_offset']}:"
-          f"linear=true:print_format=summary")
-    ff.run(["-i", src, "-af", af, "-ar", str(SR), "-c:a", "pcm_s16le", dst])
+          f"linear=true:print_format=json")
+    out = _ln_json(ff.run_stats(["-i", src, "-af", af, "-ar", str(SR), "-c:a", "pcm_s16le", dst])) or {}
+    j["normalization_type"] = out.get("normalization_type")
     return j

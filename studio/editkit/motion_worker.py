@@ -25,6 +25,38 @@ def _exe():
 
 SEEK = """t => { for (const a of document.getAnimations()) { try { a.pause(); a.currentTime = t; } catch (e) {} }
   document.documentElement.style.setProperty('--t', (t/1000).toFixed(4)); return true; }"""
+# A held frame shows every entrance landed: finite animations that start before the exit are put at their end.
+SEEK_HELD = """([t, outAt]) => { for (const a of document.getAnimations()) { try {
+    const c = a.effect.getComputedTiming(); a.pause();
+    a.currentTime = (isFinite(c.endTime) && c.delay < outAt - 1) ? Math.max(t, c.endTime) : t; } catch (e) {} }
+  document.documentElement.style.setProperty('--t', (t/1000).toFixed(4)); return true; }"""
+# When the last entrance (finite animation starting before the exit) ends, in ms.
+SETTLE = """outAt => { let end = 0; for (const a of document.getAnimations()) { try {
+    const c = a.effect.getComputedTiming();
+    if (isFinite(c.endTime) && c.delay < outAt - 1) end = Math.max(end, c.endTime); } catch (e) {} }
+  return end; }"""
+
+
+def frame_plan(intro, hold, outro, fps, hold_fps=0, settle=0.0):
+    """[(t, shown_for, held)] for a card: frames at fps until every entrance has landed (the intro, or later when
+    a reveal runs past it, never into the hold's last quarter second), the hold as one frame (or hold_fps frames)
+    with everything landed, then the exit at fps."""
+    out_at = intro + hold
+    s = intro
+    if hold > 0 and settle > intro:
+        s = min(settle, out_at - min(0.25, hold / 2))
+    n_in = int(round(s * fps))
+    plan = [(i / fps, 1 / fps, False) for i in range(n_in)]
+    if hold > 0:
+        start = n_in / fps
+        span = out_at - start
+        if hold_fps:
+            n = max(1, int(round(span * hold_fps)))
+            plan += [(start + i * span / n, span / n, True) for i in range(n)]
+        else:
+            plan.append((start + min(0.02, span / 2), span, True))
+    plan += [(out_at + i / fps, 1 / fps, False) for i in range(int(round(outro * fps)) + 1)]
+    return plan
 
 
 def main():
@@ -76,14 +108,27 @@ def main():
                     page.goto(req["url"], wait_until="load")
                     page.evaluate("async () => { await document.fonts.ready; if (window.__ready) await window.__ready; }")
                     os.makedirs(req["out"], exist_ok=True)
-                    files = []
+                    pl = req.get("plan")
+                    if pl:  # a whole card: the intro runs until its last reveal has landed
+                        out_at = float(pl["intro"]) + float(pl["hold"])
+                        settle = float(page.evaluate(SETTLE, out_at * 1000.0) or 0) / 1000.0
+                        frames = frame_plan(float(pl["intro"]), float(pl["hold"]), float(pl["outro"]),
+                                            float(pl["fps"]), float(pl.get("hold_fps") or 0), settle)
+                    else:  # single frames (stills): held means everything landed
+                        out_at = float(req.get("out_at") or 1e9)
+                        frames = [(float(t), 0, bool(req.get("held"))) for t in req["times"]]
+                    files, durs = [], []
                     clip = {"x": 0, "y": 0, "width": int(req["w"]), "height": int(req["h"])}
-                    for k, t in enumerate(req["times"]):
-                        page.evaluate(SEEK, float(t) * 1000.0)
+                    for k, (t, d, held) in enumerate(frames):
+                        if held:
+                            page.evaluate(SEEK_HELD, [t * 1000.0, out_at * 1000.0])
+                        else:
+                            page.evaluate(SEEK, t * 1000.0)
                         f = os.path.join(req["out"], f"f{k:04d}.png")
                         page.screenshot(path=f, omit_background=True, clip=clip, animations="allow")
                         files.append(f)
-                    res = {"ok": True, "files": files}
+                        durs.append(d)
+                    res = {"ok": True, "files": files, "durs": durs}
                 elif op == "quit":
                     break
                 else:

@@ -1,0 +1,49 @@
+{
+ "id": "product_flash_sale",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "แฟลชแดงเหลือง",
+ "desc": "แถบแดงเฉียง ลายเหลืองดำ สายฟ้า เร้าใจ (ไม่มีราคาหรือคำโปร)",
+ "variant": "flash",
+ "theme": {
+  "acc": "#FFE14D",
+  "acc2": "#FF2D2D",
+  "ink": "#1A0000"
+ },
+ "grade": {
+  "preset": "punchy",
+  "strength": 0.6
+ },
+ "cuts": {
+  "default": "flash"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "impact",
+   "sfx_gain": -11
+  },
+  "label": {
+   "sfx": "swoosh",
+   "sfx_gain": -14
+  },
+  "cta": {
+   "sfx": "ting"
+  }
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-Bold.ttf",
+  "ass_font": "Kanit",
+  "weight": 700,
+  "size": 76,
+  "outline": "#5A0000",
+  "outline_px": 7,
+  "kw_color": "#FFE14D"
+ },
+ "audio": {
+  "music": {
+   "mood": "product_hype",
+   "gain_db": -13
+  }
+ }
+}

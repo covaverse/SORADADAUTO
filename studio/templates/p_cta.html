@@ -1,0 +1,128 @@
+<!-- Product reel end card: the product photo, "press the cart" and where the cart is. Full screen over the
+     softened last shot. Variants (body class): pastel meme flash premium tech minimal news ba.
+     Theme: --c1..--c4 --ink --acc --acc2 --star --good.   data: d = {big, sub, name}, img (file URL of product.jpg)
+     size 1080x1920 -->
+<style>
+.bg { position: absolute; inset: 0; animation: k-fade-in .35s ease-out both; }
+.card { position: absolute; left: 50%; top: 380px; width: 620px; height: 620px; translate: -50% 0; background: #fff; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; border-radius: 36px; rotate: -3deg;
+  box-shadow: 0 30px 70px rgba(0,0,0,.35); animation: k-pop .55s cubic-bezier(.3,1.5,.5,1) .05s both; }
+.card img { width: 100%; height: 100%; object-fit: contain; }
+.name { position: absolute; left: 90px; right: 90px; top: 1040px; text-align: center; font: 500 40px/1.35 'Prompt';
+  color: #fff; animation: k-rise .45s ease-out .25s both; }
+.big { position: absolute; left: 0; right: 0; top: 1150px; text-align: center; animation: k-slam .45s cubic-bezier(.2,.9,.3,1) .32s both; }
+.big span { display: inline-block; font: 900 92px/1.2 'Kanit'; color: #111; background: var(--acc, #ffd400); padding: 6px 44px 16px; border-radius: 24px; }
+.sub { position: absolute; left: 60px; right: 60px; top: 1310px; text-align: center; font: 700 46px/1.35 'Kanit'; color: #fff;
+  text-shadow: 0 3px 10px rgba(0,0,0,.55); animation: k-rise .4s ease-out .5s both; }
+.arrow { position: absolute; left: 50%; top: 1400px; width: 96px; height: 96px; translate: -50% 0; animation: k-fade-in .3s ease-out .6s both; }
+.arrow svg { width: 100%; height: 100%; display: block; animation: p-bob .7s ease-in-out .6s infinite alternate; }
+@keyframes p-bob { from { transform: translateY(0); } to { transform: translateY(22px); } }
+.spark { position: absolute; width: 70px; height: 70px; animation: k-twinkle 1.1s ease-in-out infinite; }
+.spark svg { width: 100%; height: 100%; display: block; }
+.spark { display: none; }
+
+/* pastel */
+body.pastel .bg { background: radial-gradient(circle at 20% 15%, rgba(255,255,255,.35) 0 6px, transparent 7px) 0 0/64px 64px,
+  linear-gradient(170deg, color-mix(in srgb, var(--c1, #ffd6e7) 88%, transparent), color-mix(in srgb, var(--c4, #dcd3ff) 86%, transparent)); }
+body.pastel .card { border: 14px solid #fff; border-radius: 48px; box-shadow: 0 14px 0 rgba(58,42,51,.15), 0 30px 60px rgba(58,42,51,.25); }
+body.pastel .name { font-family: 'Itim'; font-weight: 400; color: var(--ink, #3a2a33); }
+body.pastel .big span { font-family: 'Mali'; font-weight: 700; color: var(--ink, #3a2a33); background: var(--c3, #fff0a8); border: 8px solid #fff; border-radius: 40px;
+  box-shadow: 0 10px 0 rgba(58,42,51,.16); rotate: 2deg; }
+body.pastel .sub { font-family: 'Mali'; color: var(--ink, #3a2a33); text-shadow: none; }
+body.pastel .spark { display: block; }
+body.pastel .arrow circle { fill: var(--acc, #ff4f8b); }
+
+/* meme */
+body.meme .bg { background: rgba(0,0,0,.55); }
+body.meme .card { border: 12px solid #000; rotate: 3deg; }
+body.meme .big span { background: none; color: #fff; -webkit-text-stroke: 16px #000; paint-order: stroke fill; font-size: 104px; padding: 0; }
+body.meme .name { font: 800 42px/1.3 'Kanit'; }
+body.meme .arrow circle { fill: var(--acc, #ffe500); }
+body.meme .arrow path { stroke: #000; }
+
+/* flash */
+body.flash .bg { background: repeating-conic-gradient(from 0deg at 50% 38%, rgba(255,45,45,.92) 0 9deg, rgba(200,10,10,.92) 9deg 18deg); }
+body.flash .card { border: 12px solid var(--acc, #ffe14d); border-radius: 18px; rotate: -4deg; }
+body.flash .big span { color: #fff; background: #111; transform: skewX(-9deg); border-radius: 0; box-shadow: 10px 10px 0 var(--acc, #ffe14d); }
+body.flash .sub { color: var(--acc, #ffe14d); }
+body.flash .arrow circle { fill: var(--acc, #ffe14d); }
+body.flash .arrow path { stroke: #111; }
+
+/* premium */
+body.premium .bg { background: radial-gradient(ellipse at 50% 40%, rgba(40,30,12,.72), rgba(4,4,6,.9) 70%); }
+body.premium .card { rotate: 0deg; border-radius: 8px; outline: 2px solid var(--acc, #e9c46a); outline-offset: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+body.premium .name { font-family: 'Taviraj'; font-weight: 700; color: #f3ead6; letter-spacing: .02em; top: 1060px; }
+body.premium .big span { background: none; padding: 0 10px 10px; font: 900 88px/1.25 'Trirong';
+  background-image: linear-gradient(180deg, #fffaf0 0%, #ffe7a3 28%, #e9b84f 55%, #b77a1c 72%, #f6d98a 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+body.premium .sub { font: 500 42px/1.4 'Prompt'; color: #e9dcc0; }
+body.premium .arrow circle { fill: none; stroke: var(--acc, #e9c46a); stroke-width: 3; }
+body.premium .arrow path { stroke: var(--acc, #e9c46a); }
+
+/* tech */
+body.tech .bg { background: linear-gradient(rgba(0,240,255,.08) 2px, transparent 2px) 0 0/100% 48px,
+  linear-gradient(90deg, rgba(0,240,255,.08) 2px, transparent 2px) 0 0/48px 100%, rgba(3,6,16,.86); }
+body.tech .card { rotate: 0deg; border-radius: 0; clip-path: polygon(34px 0, 100% 0, 100% calc(100% - 34px), calc(100% - 34px) 100%, 0 100%, 0 34px);
+  box-shadow: inset 0 0 0 6px var(--acc, #00f0ff); }
+body.tech .name { font-family: 'Bai Jamjuree'; font-weight: 700; color: var(--acc, #00f0ff); }
+body.tech .big span { font: 700 88px/1.2 'Chakra Petch', 'Kanit'; color: #f2fbff; background: rgba(5,10,24,.9); border-radius: 0;
+  box-shadow: inset 0 0 0 3px var(--acc2, #ff2bd6); text-shadow: 0 0 22px rgba(0,240,255,.7); }
+body.tech .sub { font-family: 'Bai Jamjuree'; color: #cfefff; }
+body.tech .arrow circle { fill: none; stroke: var(--acc, #00f0ff); stroke-width: 4; }
+body.tech .arrow path { stroke: var(--acc, #00f0ff); }
+
+/* minimal */
+body.minimal .bg { background: rgba(250,250,252,.9); }
+body.minimal .card { rotate: 0deg; box-shadow: 0 30px 70px rgba(0,0,0,.14); }
+body.minimal .name { color: #5b5f66; }
+body.minimal .big span { font: 700 84px/1.25 'Prompt'; color: var(--ink, #111); background: none; }
+body.minimal .sub { font: 500 42px/1.4 'Prompt'; color: #5b5f66; text-shadow: none; }
+body.minimal .arrow circle { fill: var(--acc, #2f6bff); }
+
+/* news */
+body.news .bg { background: rgba(8,8,10,.66); }
+body.news .card { rotate: 0deg; border-radius: 6px; border-top: 16px solid var(--acc, #e50914); }
+body.news .big span { font: 800 84px/1.2 'Kanit'; background: #fff; color: #0e0e10; border-radius: 0; border-left: 18px solid var(--acc, #e50914); }
+body.news .sub { color: var(--acc2, #ffd400); }
+body.news .arrow circle { fill: var(--acc, #e50914); }
+
+/* ba */
+body.ba .bg { background: rgba(8,30,20,.66); }
+body.ba .card { rotate: 0deg; border: 10px solid var(--good, #18c27a); }
+body.ba .big span { font: 700 84px/1.2 'Mitr', 'Kanit'; color: #fff; background: var(--good, #18c27a); border-radius: 60px; }
+body.ba .arrow circle { fill: var(--good, #18c27a); }
+</style>
+<div class="bg"></div>
+<div class="card"><img id="img" alt=""></div>
+<div class="name" id="name" data-fit="900" data-fit-lines="2"></div>
+<div class="big"><span id="big" data-fit="980"></span></div>
+<div class="sub" id="sub" data-fit="960"></div>
+<div class="arrow"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="#ffd400"/>
+  <path d="M30 40 L48 58 L66 40" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<svg class="defs" aria-hidden="true"><defs>
+  <symbol id="star" viewBox="0 0 64 64"><path d="M32 2 C35 22 42 29 62 32 C42 35 35 42 32 62 C29 42 22 35 2 32 C22 29 29 22 32 2Z" fill="var(--star, #ffc93c)" stroke="#fff" stroke-width="3"/></symbol>
+</defs></svg>
+<script>
+(function () {
+  var d = {{{d}}} || {};
+  document.getElementById('big').textContent = d.big || '';
+  document.getElementById('sub').textContent = d.sub || '';
+  document.getElementById('name').textContent = d.name || '';
+  var img = document.getElementById('img');
+  if (d.img) {
+    // the renderer waits for __ready; hold it until the photo has loaded (or failed)
+    var prev = window.__ready;
+    window.__ready = new Promise(function (res) {
+      img.onload = img.onerror = function () { (prev || Promise.resolve()).then(function () { res(true); }); };
+      img.src = d.img;
+    });
+  } else { img.parentNode.style.display = 'none'; }
+  var spots = [[150, 330, 1, 0], [860, 300, .8, .3], [900, 930, 1.1, .6], [120, 900, .7, .9], [500, 250, .6, .45]];
+  spots.forEach(function (s) {
+    var sp = document.createElement('div'); sp.className = 'spark';
+    sp.style.left = s[0] + 'px'; sp.style.top = s[1] + 'px'; sp.style.scale = s[2]; sp.style.animationDelay = s[3] + 's';
+    sp.innerHTML = '<svg><use href="#star"/></svg>';
+    document.getElementById('stage').appendChild(sp);
+  });
+})();
+</script>

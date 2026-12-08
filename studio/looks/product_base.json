@@ -1,0 +1,100 @@
+{
+ "id": "product_base",
+ "kind": "product",
+ "label": "base",
+ "hidden": true,
+ "fps": 30,
+ "w": 1080,
+ "h": 1920,
+ "variant": "minimal",
+ "theme": {
+  "ink": "#111111",
+  "acc": "#2f6bff"
+ },
+ "grade": {
+  "preset": "bright_clean",
+  "strength": 0.7,
+  "vignette": 0.0,
+  "grain": 0,
+  "sharpen": 0.25
+ },
+ "camera": {
+  "push": 0.035,
+  "hook_punch": 1.07,
+  "cut_punch": 1.05
+ },
+ "cuts": {
+  "default": "zoom"
+ },
+ "cards": {
+  "hook": {
+   "tpl": "p_hook",
+   "w": 1080,
+   "h": 600,
+   "timing": [
+    0.45,
+    2.4,
+    0.3
+   ],
+   "sfx": "whoosh",
+   "sfx_gain": -14
+  },
+  "label": {
+   "tpl": "p_label",
+   "w": 1080,
+   "h": 300,
+   "timing": [
+    0.32,
+    1.7,
+    0.25
+   ],
+   "sfx": "pop",
+   "sfx_gain": -13
+  },
+  "cta": {
+   "tpl": "p_cta",
+   "intro": 0.55,
+   "hold_fps": 10,
+   "sfx": "ting",
+   "sfx_gain": -11
+  }
+ },
+ "copy": {
+  "cta": "กดตะกร้าเลย!",
+  "cta_sub": "ตะกร้าอยู่ใต้คลิป หรือในคอมเมนต์"
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-SemiBold.ttf",
+  "ass_font": "Kanit SemiBold",
+  "weight": 600,
+  "size": 76,
+  "color": "#FFFFFF",
+  "outline": "#101010",
+  "outline_px": 7,
+  "shadow_px": 2,
+  "shadow": "#000000@120",
+  "kw_color": "#FFD400",
+  "kw_pop": true,
+  "max_px": 860,
+  "lines": 2,
+  "y": 1500
+ },
+ "overlays": {
+  "labels": true,
+  "subs": true,
+  "hide_subs_in_hook": true
+ },
+ "audio": {
+  "music": {
+   "mood": "product_fun",
+   "gain_db": -13
+  },
+  "duck_db": -8,
+  "voice_lufs": -16,
+  "target_lufs": -14
+ },
+ "encode": {
+  "max_mb": 44
+ }
+}

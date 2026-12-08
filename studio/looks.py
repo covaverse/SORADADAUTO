@@ -2,6 +2,8 @@
 parent's, and null switches a part off (e.g. "cards": {"title": null})."""
 import json, os
 
+from . import previews
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(HERE, "looks")
 
@@ -25,7 +27,8 @@ def raw(lid):
 
 
 def load(lid):
-    lk = raw(lid)
+    own = raw(lid)
+    lk = own
     seen = {lid}
     while lk.get("extends"):
         parent = lk["extends"]
@@ -35,6 +38,7 @@ def load(lid):
         base = raw(parent)
         lk = _merge(base, {k: v for k, v in lk.items() if k != "extends"}) | {"extends": base.get("extends")}
     lk["id"] = lid
+    lk["hidden"] = bool(own.get("hidden"))  # a hidden base look must not hide the looks built on it
     return lk
 
 
@@ -49,7 +53,7 @@ def all_looks(kind=None):
             if lk.get("hidden") or (kind and lk.get("kind") != kind):
                 continue
             out.append({"id": lk["id"], "kind": lk.get("kind"), "label": lk.get("label"), "desc": lk.get("desc", ""),
-                        "variant": lk.get("variant"), "theme": lk.get("theme", {})})
+                        "variant": lk.get("variant"), "theme": lk.get("theme", {}), "preview": previews.has(lk["id"])})
     return out
 
 

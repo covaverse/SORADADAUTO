@@ -1,0 +1,54 @@
+{
+ "id": "product_pastel_sticker",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "พาสเทลสติกเกอร์",
+ "desc": "กล่องพาสเทลซ้อนสี ฟอนต์กลมน่ารัก ประกายดาว เหมาะกับของใช้ ของน่ารัก บิวตี้",
+ "variant": "pastel",
+ "theme": {
+  "c1": "#FFD6E7",
+  "c2": "#C9F2E3",
+  "c3": "#FFF0A8",
+  "c4": "#DCD3FF",
+  "ink": "#3A2A33",
+  "acc": "#FF4F8B",
+  "star": "#FFC93C"
+ },
+ "grade": {
+  "preset": "pastel",
+  "strength": 0.8
+ },
+ "cuts": {
+  "default": "zoom"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "sparkle",
+   "sfx_gain": -12
+  },
+  "label": {
+   "sfx": "pop",
+   "sfx_gain": -12
+  },
+  "cta": {
+   "sfx": "sparkle",
+   "sfx_gain": -10
+  }
+ },
+ "subs": {
+  "font": "Mali",
+  "file": "Mali-Bold.ttf",
+  "ass_font": "Mali",
+  "weight": 700,
+  "size": 74,
+  "outline": "#3A2A33",
+  "outline_px": 6,
+  "kw_color": "#FF8FB8"
+ },
+ "audio": {
+  "music": {
+   "mood": "product_fun",
+   "gain_db": -13
+  }
+ }
+}

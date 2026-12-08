@@ -1,0 +1,53 @@
+{
+ "id": "product_bold_meme",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "มีมตัวหนา",
+ "desc": "ตัวหนังสือขาวขอบดำตัวใหญ่ คำเด็ดสีเหลือง กระแทกแรง เหมาะกับคลิปตลก ไวรัล",
+ "variant": "meme",
+ "theme": {
+  "acc": "#FFE500",
+  "ink": "#000000"
+ },
+ "grade": {
+  "preset": "punchy",
+  "strength": 0.7
+ },
+ "camera": {
+  "push": 0.04,
+  "hook_punch": 1.1,
+  "cut_punch": 1.08
+ },
+ "cuts": {
+  "default": "whip"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "impact",
+   "sfx_gain": -11
+  },
+  "label": {
+   "sfx": "boing",
+   "sfx_gain": -14
+  },
+  "cta": {
+   "sfx": "ting"
+  }
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-ExtraBold.ttf",
+  "ass_font": "Kanit ExtraBold",
+  "weight": 800,
+  "size": 80,
+  "outline": "#000000",
+  "outline_px": 8,
+  "kw_color": "#FFE500"
+ },
+ "audio": {
+  "music": {
+   "mood": "product_hype",
+   "gain_db": -13
+  }
+ }
+}

@@ -172,20 +172,21 @@ def card_html(tpl, data, theme, w, h, timing):
             f'</body></html>')
 
 
-def card_key(tpl, data, theme, w, h, timing, hold_fps):
+def card_key(tpl, data, theme, w, h, timing, hold_fps, fps=FPS):
     parts = [_text(os.path.join(TEMPLATES, tpl + ".html")),
              _text(os.path.join(TEMPLATES, "_base.css")),
              _text(os.path.join(TEMPLATES, "_base.js")),
-             json.dumps([data, theme, w, h, timing, hold_fps], ensure_ascii=False, sort_keys=True), "v3"]
+             json.dumps([data, theme, w, h, timing, hold_fps] + ([fps] if fps != FPS else []), ensure_ascii=False,
+                        sort_keys=True), "v4"]
     return hashlib.sha1("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
-def render_card(tpl, data=None, theme=None, size=(1080, 1920), timing=(0.6, 1.2, 0.4), hold_fps=0, log=None):
-    """A transparent .mov (qtrle, 24 fps) of a template: intro, hold, outro. Returns (path, duration)."""
+def render_card(tpl, data=None, theme=None, size=(1080, 1920), timing=(0.6, 1.2, 0.4), hold_fps=0, log=None, fps=FPS):
+    """A transparent .mov (qtrle, at fps) of a template: intro, hold, outro. Returns (path, duration)."""
     data, theme = dict(data or {}), dict(theme or {})
     w, h = int(size[0]), int(size[1])
     intro, hold, outro = (float(x) for x in timing)
-    key = card_key(tpl, data, theme, w, h, (intro, hold, outro), hold_fps)
+    key = card_key(tpl, data, theme, w, h, (intro, hold, outro), hold_fps, fps)
     out = os.path.join(CARD_CACHE, f"{tpl}_{key}.mov")
     dur = intro + hold + outro
     if os.path.exists(out):
@@ -196,26 +197,13 @@ def render_card(tpl, data=None, theme=None, size=(1080, 1920), timing=(0.6, 1.2,
     page = os.path.join(work, "card.html")
     with open(page, "w", encoding="utf-8") as fh:
         fh.write(card_html(tpl, data, theme, w, h, (intro, hold, outro)))
-    n_in, n_out = int(round(intro * FPS)), int(round(outro * FPS))
-    times, durs = [], []
-    for i in range(n_in):
-        times.append(i / FPS)
-        durs.append(1 / FPS)
-    if hold > 0:
-        if hold_fps:
-            n_hold = max(1, int(round(hold * hold_fps)))
-            for i in range(n_hold):
-                times.append(intro + i / hold_fps)
-                durs.append(hold / n_hold)
-        else:
-            times.append(intro + min(0.02, hold / 2))
-            durs.append(hold)
-    for i in range(n_out + 1):
-        times.append(intro + hold + i / FPS)
-        durs.append(1 / FPS)
     t0 = time.time()
-    files = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "times": times, "out": work},
-                   timeout=60 + len(times))["files"]
+    n_frames = (int(round((intro + outro) * fps)) + 1 + int(hold > 0) * max(1, int(round(hold * (hold_fps or 0))))
+                + int(round(hold * fps)))  # the intro may run into the hold when a reveal lands late
+    r = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "out": work,
+                "plan": {"intro": intro, "hold": hold, "outro": outro, "fps": fps, "hold_fps": hold_fps}},
+               timeout=60 + 2 * n_frames)
+    files, durs = r["files"], r["durs"]
     lst = os.path.join(work, "list.ffconcat")
     with open(lst, "w", encoding="utf-8") as fh:
         fh.write("ffconcat version 1.0\n")
@@ -223,7 +211,7 @@ def render_card(tpl, data=None, theme=None, size=(1080, 1920), timing=(0.6, 1.2,
             fh.write(f"file '{os.path.basename(f)}'\nduration {d:.6f}\n")
         fh.write(f"file '{os.path.basename(files[-1])}'\n")
     tmp = out + ".tmp.mov"
-    ff.run(["-f", "concat", "-safe", "0", "-i", lst, "-vf", f"fps={FPS}", "-frames:v", str(int(round(dur * FPS))),
+    ff.run(["-f", "concat", "-safe", "0", "-i", lst, "-vf", f"fps={fps}", "-frames:v", str(int(round(dur * fps))),
             "-c:v", "qtrle", "-pix_fmt", "argb", tmp], cwd=work)
     os.replace(tmp, out)
     shutil.rmtree(work, ignore_errors=True)
@@ -242,7 +230,10 @@ def still(tpl, data=None, theme=None, size=(1080, 1920), t=1.0, out=None, timing
     page = os.path.join(work, "card.html")
     with open(page, "w", encoding="utf-8") as fh:
         fh.write(card_html(tpl, data, theme, w, h, timing))
-    f = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "times": [t], "out": work})["files"][0]
+    # inside the hold every entrance has landed, even ones still running at t in the moving card
+    held = timing[0] <= t < timing[0] + timing[1]
+    f = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "times": [t], "out": work, "held": held,
+                "out_at": timing[0] + timing[1]})["files"][0]
     if out:
         shutil.copyfile(f, out)
         shutil.rmtree(work, ignore_errors=True)

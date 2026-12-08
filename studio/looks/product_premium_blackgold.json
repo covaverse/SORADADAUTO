@@ -1,0 +1,66 @@
+{
+ "id": "product_premium_blackgold",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "พรีเมียมดำทอง",
+ "desc": "พื้นดำโปร่ง ตัวอักษรทองแบบมีเชิง เส้นทองบาง เคลื่อนช้า เหมาะกับของแพง ของขวัญ",
+ "variant": "premium",
+ "theme": {
+  "acc": "#E9C46A",
+  "ink": "#0B0B0C"
+ },
+ "grade": {
+  "preset": "luxe",
+  "strength": 0.85,
+  "vignette": 0.25
+ },
+ "camera": {
+  "push": 0.03,
+  "hook_punch": 1.0,
+  "cut_punch": 1.0
+ },
+ "cuts": {
+  "default": "cut"
+ },
+ "cards": {
+  "hook": {
+   "timing": [
+    0.7,
+    2.2,
+    0.35
+   ],
+   "sfx": "whoosh",
+   "sfx_gain": -16
+  },
+  "label": {
+   "timing": [
+    0.45,
+    1.6,
+    0.3
+   ],
+   "sfx": "ting",
+   "sfx_gain": -18
+  },
+  "cta": {
+   "sfx": "ting",
+   "sfx_gain": -12
+  }
+ },
+ "subs": {
+  "font": "Prompt",
+  "file": "Prompt-Medium.ttf",
+  "ass_font": "Prompt Medium",
+  "weight": 500,
+  "size": 68,
+  "outline": "#0B0B0C",
+  "outline_px": 5,
+  "kw_color": "#F0CF7A",
+  "kw_pop": false
+ },
+ "audio": {
+  "music": {
+   "mood": "product_luxe",
+   "gain_db": -12
+  }
+ }
+}

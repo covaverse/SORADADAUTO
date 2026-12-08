@@ -1,0 +1,51 @@
+{
+ "id": "product_news",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "แถบข่าว",
+ "desc": "แถบป้ายแดง-ขาวแบบรายการข่าว สไลด์เข้า ดูน่าเชื่อถือ",
+ "variant": "news",
+ "theme": {
+  "acc": "#E50914",
+  "acc2": "#FFD400",
+  "ink": "#0E0E10"
+ },
+ "grade": {
+  "preset": "news",
+  "strength": 0.6
+ },
+ "cuts": {
+  "default": "flash"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "swoosh",
+   "sfx_gain": -13
+  },
+  "label": {
+   "sfx": "swoosh",
+   "sfx_gain": -16
+  },
+  "cta": {
+   "sfx": "ting"
+  }
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-SemiBold.ttf",
+  "ass_font": "Kanit SemiBold",
+  "weight": 600,
+  "size": 66,
+  "color": "#FFFFFF",
+  "box": "#0E0E10@50",
+  "box_pad": 12,
+  "kw_color": "#FFD400",
+  "kw_pop": false
+ },
+ "audio": {
+  "music": {
+   "mood": "product_chill",
+   "gain_db": -14
+  }
+ }
+}

@@ -1,0 +1,51 @@
+{
+ "id": "product_tech_neon",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "เทคนีออน",
+ "desc": "กรอบ HUD ขอบนีออนฟ้า-ชมพู ตัวอักษรเทค กะพริบเข้า เหมาะกับแกดเจ็ต ไอที",
+ "variant": "tech",
+ "theme": {
+  "acc": "#00F0FF",
+  "acc2": "#FF2BD6",
+  "ink": "#05060A"
+ },
+ "grade": {
+  "preset": "neon",
+  "strength": 0.8
+ },
+ "cuts": {
+  "default": "whip"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "glitch",
+   "sfx_gain": -13
+  },
+  "label": {
+   "sfx": "tick",
+   "sfx_gain": -12
+  },
+  "cta": {
+   "sfx": "glitch",
+   "sfx_gain": -13
+  }
+ },
+ "subs": {
+  "font": "Bai Jamjuree",
+  "file": "BaiJamjuree-Bold.ttf",
+  "ass_font": "Bai Jamjuree",
+  "weight": 700,
+  "size": 72,
+  "outline": "#05060A",
+  "outline_px": 6,
+  "kw_color": "#00F0FF",
+  "ass_bold": true
+ },
+ "audio": {
+  "music": {
+   "mood": "product_hype",
+   "gain_db": -14
+  }
+ }
+}

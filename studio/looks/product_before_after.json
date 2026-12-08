@@ -1,0 +1,50 @@
+{
+ "id": "product_before_after",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "ก่อน-หลัง",
+ "desc": "ปัญหาในกล่องเทามีกากบาท ทางแก้ในกล่องเขียวมีติ๊กถูก ป้ายก่อน/หลังทุกฉาก",
+ "variant": "ba",
+ "theme": {
+  "bad": "#7D838C",
+  "good": "#18C27A",
+  "acc": "#18C27A",
+  "ink": "#13201A"
+ },
+ "grade": {
+  "preset": "bright_clean",
+  "strength": 0.75
+ },
+ "cuts": {
+  "default": "whip"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "swoosh",
+   "sfx_gain": -13
+  },
+  "label": {
+   "sfx": "pop",
+   "sfx_gain": -12
+  },
+  "cta": {
+   "sfx": "ting"
+  }
+ },
+ "subs": {
+  "font": "Mitr",
+  "file": "Mitr-Bold.ttf",
+  "ass_font": "Mitr",
+  "weight": 700,
+  "size": 72,
+  "outline": "#13201A",
+  "outline_px": 6,
+  "kw_color": "#5CF0A8"
+ },
+ "audio": {
+  "music": {
+   "mood": "product_fun",
+   "gain_db": -13
+  }
+ }
+}

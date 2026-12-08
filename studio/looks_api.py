@@ -46,6 +46,8 @@ def _recut(args, log):
         rep = render.render(p, args["look"], log=log, replan=bool(args.get("replan")))
     finally:
         motion.W.stop()  # the card browser is started again on the next render
+    from . import previews
+    previews.offer(args["look"], rep.get("path"), at=2.0, log=log)
     return {k: rep.get(k) for k in ("look", "size_mb", "dur", "lufs", "music_under_lu", "took", "fits")}
 
 
@@ -53,6 +55,18 @@ def _recut(args, log):
 def looks_list():
     kind = request.args.get("kind") or None
     return jsonify({"looks": looks.all_looks(kind)})
+
+
+@bp.get("/api/studio/looks/<lid>/preview.<ext>")
+def look_preview(lid, ext):
+    from . import previews
+    if ext not in ("jpg", "mp4"):
+        abort(404)
+    _look_or_400(lid, kind=None)
+    f = previews.paths(lid)[0 if ext == "jpg" else 1]
+    if not os.path.exists(f):
+        abort(404)
+    return send_file(f, mimetype="image/jpeg" if ext == "jpg" else "video/mp4", conditional=True, max_age=300)
 
 
 @bp.get("/api/studio/drama/<job>/edits")

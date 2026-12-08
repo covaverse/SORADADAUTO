@@ -1,0 +1,145 @@
+<!-- Product reel headline for the first seconds: kicker / main line with [keyword] / answer, stacked.
+     Variants (body class): pastel meme flash premium tech minimal news ba.
+     Theme: --c1..--c4 (pastel boxes) --ink --acc --acc2 --star.   data: h = {kicker, main, answer}, tag
+     size 1080x600; the stack starts at the top of the card. -->
+<style>
+.hk { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 18px 40px 0; }
+.hk .row { position: relative; text-align: center; max-width: 1000px; }
+.hk .t { display: inline-block; }
+.hk .kw { position: relative; }
+.spark { position: absolute; width: 64px; height: 64px; pointer-events: none; opacity: 0; }
+.spark svg { width: 100%; height: 100%; display: block; }
+.row { animation: k-pop .5s cubic-bezier(.3,1.6,.5,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+
+/* ---------- pastel: stacked sticker boxes in soft colours, round cute type ---------- */
+body.pastel .row { font: 700 84px/1.2 'Mali', 'Kanit'; color: var(--ink, #3a2a33); padding: 8px 34px 16px; border-radius: 30px;
+  border: 7px solid #fff; box-shadow: 0 10px 0 rgba(58,42,51,.16), 0 18px 30px rgba(58,42,51,.18); }
+body.pastel .row.k { font: 400 50px/1.25 'Itim', 'Kanit'; background: var(--c3, #fff0a8); rotate: -3deg; padding: 4px 30px 8px; border-radius: 40px; }
+body.pastel .row.k .t::before, body.pastel .row.k .t::after { content: '•'; color: var(--acc, #ff4f8b); margin: 0 14px; }
+body.pastel .row.m { background: var(--c1, #ffd6e7); rotate: 1.5deg; }
+body.pastel .row.a { font-size: 64px; background: var(--c2, #c9f2e3); rotate: -1.5deg; border-style: dashed; border-color: rgba(255,255,255,.95); }
+body.pastel .kw { color: #fff; background: var(--acc, #ff4f8b); border-radius: 22px; padding: 0 16px 6px; margin: 0 4px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; box-shadow: 0 5px 0 rgba(58,42,51,.18); }
+body.pastel .spark { opacity: 1; animation: k-twinkle .9s ease-in-out calc(var(--in) * .6) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+
+/* ---------- meme: huge white type, black stroke, yellow keyword, slam in ---------- */
+body.meme .row { font: 900 98px/1.14 'Kanit'; color: #fff; -webkit-text-stroke: 16px #000; paint-order: stroke fill;
+  text-shadow: 0 8px 0 rgba(0,0,0,.35); animation: k-slam .42s cubic-bezier(.2,.9,.3,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.meme .row.k { font-size: 58px; color: var(--acc, #ffe500); -webkit-text-stroke: 12px #000; rotate: -2deg; }
+body.meme .row.a { font-size: 72px; }
+body.meme .kw { color: var(--acc, #ffe500); display: inline-block; rotate: -3deg; scale: 1.12; margin: 0 10px; }
+
+/* ---------- flash: red slanted slab, yellow stripes, lightning tag ---------- */
+body.flash .hk { gap: 0; }
+body.flash .row { font: 900 86px/1.16 'Kanit'; color: #fff; padding: 10px 46px 16px; background: var(--acc2, #ff2d2d);
+  transform: skewX(-9deg); box-shadow: 10px 10px 0 rgba(0,0,0,.35);
+  animation: k-wipe-r .38s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.flash .row .t { transform: skewX(9deg); }
+body.flash .row.k { font-size: 50px; color: #111; background: var(--acc, #ffe14d); padding: 4px 30px 8px 74px; margin-bottom: -6px; align-self: center; z-index: 2; }
+body.flash .row.k::before { content: ''; position: absolute; left: 22px; top: 50%; width: 38px; height: 54px; translate: 0 -50%;
+  background: #111; clip-path: polygon(55% 0, 0 58%, 42% 58%, 30% 100%, 100% 38%, 58% 38%, 75% 0); transform: skewX(9deg); }
+body.flash .row.m::after { content: ''; position: absolute; left: 0; right: 0; bottom: -18px; height: 18px;
+  background: repeating-linear-gradient(-45deg, var(--acc, #ffe14d) 0 18px, #111 18px 36px); }
+body.flash .row.a { font-size: 60px; background: #111; color: var(--acc, #ffe14d); margin-top: 30px; }
+body.flash .kw { color: var(--acc, #ffe14d); }
+
+/* ---------- premium: black glass, gold serif, thin rules ---------- */
+body.premium { --fitw: 850; }
+body.premium .hk { gap: 6px; padding-top: 26px; }
+body.premium .hk::before { content: ''; position: absolute; left: 70px; right: 70px; top: 0; bottom: -18px; z-index: -1;
+  background: linear-gradient(180deg, rgba(8,8,10,.78), rgba(8,8,10,.66)); border-radius: 6px;
+  border-top: 2px solid rgba(233,196,106,.9); border-bottom: 2px solid rgba(233,196,106,.9);
+  box-shadow: 0 20px 50px rgba(0,0,0,.45); animation: k-fade-in .5s ease-out both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.premium .row { animation: k-unblur .7s ease-out both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.premium .row.k { font: 700 38px/1.4 'Taviraj', 'Trirong'; letter-spacing: .22em; color: var(--acc, #e9c46a); text-transform: uppercase; }
+body.premium .row.k .t::before, body.premium .row.k .t::after { content: ''; display: inline-block; width: 60px; height: 2px; background: var(--acc, #e9c46a); vertical-align: middle; margin: 0 18px; }
+body.premium .row.m { font: 900 80px/1.28 'Trirong'; }
+body.premium .row.m .t { background: linear-gradient(180deg, #fffaf0 0%, #ffe7a3 28%, #e9b84f 55%, #b77a1c 72%, #f6d98a 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; padding: 0 6px 8px; }
+body.premium .row.m .kw { color: #fff7dc; -webkit-text-fill-color: #fff7dc; text-shadow: 0 0 22px rgba(255,214,120,.65); }
+body.premium .row.a { font: 500 46px/1.4 'Prompt'; color: #f3ead6; padding-bottom: 18px; }
+
+/* ---------- tech: dark HUD panel, neon edges, glitch-in ---------- */
+body.tech .row { font: 700 80px/1.2 'Chakra Petch', 'Kanit'; color: #f2fbff; padding: 12px 40px 18px;
+  background: linear-gradient(180deg, rgba(5,10,24,.86), rgba(5,10,24,.72));
+  clip-path: polygon(22px 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 22px);
+  box-shadow: inset 0 0 0 3px var(--acc, #00f0ff); text-shadow: 0 0 18px rgba(0,240,255,.55);
+  animation: p-glitch .5s linear both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+@keyframes p-glitch { 0% { opacity: 0; transform: translate(-14px, 22px); } 12% { opacity: 1; } 16% { opacity: .15; transform: translate(10px, 10px); }
+  22% { opacity: 1; transform: translate(-4px, 6px); } 46% { opacity: .55; } 50% { opacity: 1; transform: translate(2px, 0); } 100% { opacity: 1; transform: none; } }
+body.tech .row::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 2px, transparent 2px 5px); pointer-events: none; }
+body.tech .row.k { font: 700 42px/1.3 'Bai Jamjuree', 'Kanit'; color: var(--acc2, #ff2bd6); background: rgba(5,10,24,.8); box-shadow: inset 0 0 0 2px var(--acc2, #ff2bd6); text-shadow: 0 0 14px rgba(255,43,214,.6); }
+body.tech .row.k .t::before { content: '// '; opacity: .8; }
+body.tech .row.a { font-size: 56px; color: var(--acc, #00f0ff); }
+body.tech .kw { color: var(--acc2, #ff2bd6); text-shadow: 0 0 20px rgba(255,43,214,.8); }
+
+/* ---------- minimal: one white card, clean sans, marker keyword ---------- */
+body.minimal { --fitw: 860; }
+body.minimal .hk { gap: 0; }
+body.minimal .hk::before { content: ''; position: absolute; left: 60px; right: 60px; top: 6px; bottom: -20px; z-index: -1; background: #fff; border-radius: 34px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.22); animation: k-rise .4s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.minimal .row { color: var(--ink, #111); animation: k-rise .45s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.minimal .row.k { font: 500 40px/1.6 'Prompt'; color: var(--acc, #2f6bff); padding-top: 22px; }
+body.minimal .row.k .t::before { content: ''; display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--acc, #2f6bff); margin-right: 14px; vertical-align: middle; }
+body.minimal .row.m { font: 700 76px/1.26 'Prompt'; padding: 0 30px; }
+body.minimal .row.a { font: 500 46px/1.5 'Prompt'; color: #5b5f66; padding-bottom: 22px; }
+body.minimal .kw { background: linear-gradient(180deg, transparent 58%, color-mix(in srgb, var(--acc, #2f6bff) 32%, transparent) 58%); padding: 0 4px; }
+
+/* ---------- news: lower-third bars ---------- */
+body.news .hk { align-items: flex-start; gap: 0; padding-left: 56px; }
+body.news .row { text-align: left; animation: k-wipe-r .42s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.news .row.k { font: 800 44px/1.3 'Kanit'; color: #fff; background: var(--acc, #e50914); padding: 6px 54px 10px 26px; clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 0 100%); }
+body.news .row.m { font: 800 74px/1.22 'Kanit'; color: #0e0e10; background: #fff; padding: 10px 34px 16px; border-left: 14px solid var(--acc, #e50914); box-shadow: 0 14px 34px rgba(0,0,0,.35); max-width: 980px; }
+body.news .row.a { font: 700 50px/1.3 'Kanit'; color: var(--acc2, #ffd400); background: #0e0e10; padding: 8px 30px 12px; }
+body.news .kw { color: var(--acc, #e50914); }
+
+/* ---------- ba (before/after): problem with a cross, answer with a tick ---------- */
+body.ba .row { font: 700 76px/1.22 'Mitr', 'Kanit'; padding: 10px 34px 16px 110px; border-radius: 26px; text-align: left; color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.25); }
+body.ba .row::before { position: absolute; left: 22px; top: 50%; translate: 0 -50%; width: 70px; height: 70px; border-radius: 50%;
+  font: 700 50px/70px 'Kanit'; text-align: center; color: #fff; }
+body.ba .row.k { font: 400 46px/1.3 'Itim', 'Kanit'; padding: 4px 30px 8px; color: var(--ink, #13201a); background: #fff; border-radius: 40px; }
+body.ba .row.k::before { display: none; }
+body.ba .row.m { background: var(--bad, #7d838c); }
+body.ba .row.m::before { content: '✕'; background: #e5484d; }
+body.ba .row.a { background: var(--good, #18c27a); animation-delay: .45s, calc(var(--in) + var(--hold)); }
+body.ba .row.a::before { content: '✓'; background: #0f8a55; }
+body.ba .kw { color: #ffe066; }
+</style>
+<div class="hk" id="hk"></div>
+<svg class="defs" aria-hidden="true"><defs>
+  <symbol id="star" viewBox="0 0 64 64"><path d="M32 2 C35 22 42 29 62 32 C42 35 35 42 32 62 C29 42 22 35 2 32 C22 29 29 22 32 2Z" fill="var(--star, #ffc93c)" stroke="#fff" stroke-width="3"/></symbol>
+</defs></svg>
+<script>
+(function () {
+  var h = {{{h}}} || {};
+  var box = document.getElementById('hk');
+  // looks that draw a panel behind the rows keep the text inside it
+  var fitw = parseFloat(getComputedStyle(document.body).getPropertyValue('--fitw')) || 980;
+  function row(cls, text) {
+    if (!text) return null;
+    var d = document.createElement('div'); d.className = 'row ' + cls;
+    var t = document.createElement('span'); t.className = 't'; t.textContent = text;
+    t.innerHTML = t.innerHTML.replace(/\[([^\]]+)\]/g, '<em class="kw">$1</em>');
+    d.appendChild(t); box.appendChild(d);
+    d.setAttribute('data-fit', String(fitw)); d.setAttribute('data-fit-lines', cls === 'm' ? '2' : '1');
+    return d;
+  }
+  var k = row('k', h.kicker), m = row('m', h.main), a = row('a', h.answer);
+  // the stack may not run past the card's room (the reels safe zone ends under it)
+  var maxh = parseFloat({{{maxh}}}) || 0;
+  if (maxh > 0) { box.setAttribute('data-maxh', String(maxh)); box.setAttribute('data-maxh-pad', '48'); }
+  [k, m, a].filter(Boolean).forEach(function (d, i) {
+    d.style.animationDelay = (i * 0.14) + 's, calc(var(--in) + var(--hold))';
+  });
+  if (document.body.classList.contains('ba') && a) a.style.animationDelay = '.55s, calc(var(--in) + var(--hold))';
+  // sparkles around the main line (shown by looks that use them)
+  var spots = [[60, 70, 1], [930, 40, .7], [960, 300, .9], [40, 330, .6]];
+  spots.forEach(function (s, i) {
+    var sp = document.createElement('div'); sp.className = 'spark';
+    sp.style.left = s[0] + 'px'; sp.style.top = s[1] + 'px'; sp.style.scale = s[2];
+    sp.style.animationDelay = (0.25 + i * 0.12) + 's, calc(var(--in) + var(--hold))';
+    sp.innerHTML = '<svg><use href="#star"/></svg>';
+    document.getElementById('stage').appendChild(sp);
+  });
+})();
+</script>

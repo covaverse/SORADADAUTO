@@ -1,0 +1,79 @@
+<!-- Product reel sticker for one scene (the short label of what is being said).
+     Variants (body class): pastel meme flash premium tech minimal news ba.
+     Theme: --c1..--c4 --ink --acc --acc2 --star --good --bad.   data: text, chip (ba: "ก่อน"/"หลัง"), i (scene number)
+     size 1080x300; the sticker sits at the top of the card. -->
+<style>
+.lb { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 16px; }
+.st { position: relative; display: inline-flex; align-items: center; gap: 18px; max-width: 980px;
+  animation: k-pop .45s cubic-bezier(.3,1.6,.5,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.st .t { display: inline-block; white-space: nowrap; }
+.chip { display: none; }
+.spark { position: absolute; width: 56px; height: 56px; opacity: 0; }
+.spark svg { width: 100%; height: 100%; display: block; }
+
+/* pastel: one sticker box per scene, the colour and tilt change scene by scene */
+body.pastel .st { font: 700 72px/1.2 'Mali', 'Kanit'; color: var(--ink, #3a2a33); padding: 8px 36px 16px; border-radius: 30px;
+  background: var(--bg, var(--c1, #ffd6e7)); border: 7px solid #fff; rotate: var(--tilt, -2deg);
+  box-shadow: 0 9px 0 rgba(58,42,51,.16), 0 16px 28px rgba(58,42,51,.16); }
+body.pastel .spark { opacity: 1; right: -26px; top: -30px; animation: k-twinkle .9s ease-in-out .2s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+
+/* meme: white type with a black stroke, slammed in */
+body.meme .st { font: 900 84px/1.15 'Kanit'; color: #fff; -webkit-text-stroke: 15px #000; paint-order: stroke fill; rotate: var(--tilt, -2deg);
+  text-shadow: 0 8px 0 rgba(0,0,0,.35); animation: k-slam .4s cubic-bezier(.2,.9,.3,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.meme .st.alt { color: var(--acc, #ffe500); }
+
+/* flash: yellow slanted slab with black type and a striped edge */
+body.flash .st { font: 900 70px/1.15 'Kanit'; color: #111; background: var(--acc, #ffe14d); padding: 10px 44px 16px; transform: skewX(-9deg);
+  box-shadow: 9px 9px 0 var(--acc2, #ff2d2d); animation: k-wipe-r .34s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.flash .st .t { transform: skewX(9deg); }
+
+/* premium: gold-edged dark pill, serif */
+body.premium .st { font: 700 60px/1.3 'Trirong'; color: #f7eedb; padding: 10px 44px 16px; border-radius: 60px; background: rgba(8,8,10,.74);
+  box-shadow: inset 0 0 0 2px var(--acc, #e9c46a), 0 14px 34px rgba(0,0,0,.4);
+  animation: k-unblur .6s ease-out both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.premium .st::before { content: ''; width: 12px; height: 12px; rotate: 45deg; background: var(--acc, #e9c46a); flex: none; }
+
+/* tech: HUD chip with neon edge and corner brackets */
+body.tech .st { font: 700 64px/1.2 'Chakra Petch', 'Kanit'; color: #f2fbff; padding: 10px 40px 16px; background: rgba(5,10,24,.82);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+  box-shadow: inset 0 0 0 3px var(--acc, #00f0ff); text-shadow: 0 0 16px rgba(0,240,255,.6);
+  animation: p-glitch .45s linear both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.tech .st::before { content: '>'; color: var(--acc2, #ff2bd6); text-shadow: 0 0 14px rgba(255,43,214,.8); }
+@keyframes p-glitch { 0% { opacity: 0; transform: translate(-12px, 18px); } 14% { opacity: 1; } 18% { opacity: .2; transform: translate(8px, 8px); }
+  24% { opacity: 1; transform: translate(-3px, 4px); } 100% { opacity: 1; transform: none; } }
+
+/* minimal: white pill, accent dot */
+body.minimal .st { font: 700 60px/1.3 'Prompt'; color: var(--ink, #111); padding: 10px 40px 16px; border-radius: 60px; background: #fff;
+  box-shadow: 0 16px 40px rgba(0,0,0,.2); animation: k-rise .4s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+body.minimal .st::before { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--acc, #2f6bff); flex: none; }
+
+/* news: red tag + white bar, left aligned */
+body.news .lb { justify-content: flex-start; padding-left: 56px; }
+body.news .st { font: 800 62px/1.25 'Kanit'; color: #0e0e10; background: #fff; padding: 8px 34px 14px 30px; border-left: 14px solid var(--acc, #e50914);
+  box-shadow: 0 12px 30px rgba(0,0,0,.35); animation: k-wipe-r .4s cubic-bezier(.2,.8,.2,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+
+/* ba: a "before"/"after" chip and the text box */
+body.ba .st { font: 700 64px/1.25 'Mitr', 'Kanit'; color: #fff; padding: 8px 34px 14px 16px; border-radius: 24px; background: var(--good, #18c27a);
+  box-shadow: 0 12px 28px rgba(0,0,0,.25); }
+body.ba .st.before { background: var(--bad, #7d838c); }
+body.ba .chip { display: inline-block; font: 700 40px/1 'Kanit'; padding: 12px 18px 14px; border-radius: 16px; background: #fff; color: #0f8a55; }
+body.ba .st.before .chip { color: #c2262b; }
+</style>
+<div class="lb"><div class="st" id="st"><span class="chip" id="chip"></span><span class="t" id="t" data-fit="900"></span></div></div>
+<svg class="defs" aria-hidden="true"><defs>
+  <symbol id="star" viewBox="0 0 64 64"><path d="M32 2 C35 22 42 29 62 32 C42 35 35 42 32 62 C29 42 22 35 2 32 C22 29 29 22 32 2Z" fill="var(--star, #ffc93c)" stroke="#fff" stroke-width="3"/></symbol>
+</defs></svg>
+<script>
+(function () {
+  var d = {{{d}}} || {};
+  var st = document.getElementById('st'), i = parseInt(d.i || 0, 10);
+  document.getElementById('t').textContent = d.text || '';
+  if (d.chip) { document.getElementById('chip').textContent = d.chip; if (d.before) st.classList.add('before'); }
+  var bg = ['var(--c1, #ffd6e7)', 'var(--c2, #c9f2e3)', 'var(--c3, #fff0a8)', 'var(--c4, #dcd3ff)'];
+  st.style.setProperty('--bg', bg[i % 4]);
+  st.style.setProperty('--tilt', (i % 2 ? 2 : -2) + 'deg');
+  if (i % 2) st.classList.add('alt');
+  var sp = document.createElement('div'); sp.className = 'spark'; sp.innerHTML = '<svg><use href="#star"/></svg>';
+  st.appendChild(sp);
+})();
+</script>

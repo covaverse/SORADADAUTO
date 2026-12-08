@@ -47,6 +47,11 @@ def setup(app, globs):
     from . import lane, routes, wraps
     lane.start()
     routes.register(app)
+    try:  # batches made with a look get their clips restyled as they finish
+        from .product import restyle
+        restyle.start_watcher()
+    except Exception as e:
+        print("studio: restyle watcher not started:", e)
     wraps.install()
     CTX["on"] = True
     print("studio: on" + (f" ({len(CTX['problems'])} contract warnings)" if CTX["problems"] else ""), flush=True)

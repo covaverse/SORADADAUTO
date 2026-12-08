@@ -1,0 +1,55 @@
+{
+ "id": "product_clean_minimal",
+ "extends": "product_base",
+ "kind": "product",
+ "label": "มินิมอลคลีน",
+ "desc": "การ์ดขาว ตัวอักษรเรียบ ไฮไลต์ปากกาเน้นคำ สบายตา เหมาะกับของใช้ในบ้าน",
+ "variant": "minimal",
+ "theme": {
+  "acc": "#2F6BFF",
+  "ink": "#111111"
+ },
+ "grade": {
+  "preset": "bright_clean",
+  "strength": 0.7
+ },
+ "camera": {
+  "push": 0.03,
+  "hook_punch": 1.04,
+  "cut_punch": 1.0
+ },
+ "cuts": {
+  "default": "cut"
+ },
+ "cards": {
+  "hook": {
+   "sfx": "swoosh",
+   "sfx_gain": -16
+  },
+  "label": {
+   "sfx": "tick",
+   "sfx_gain": -14
+  },
+  "cta": {
+   "sfx": "ting"
+  }
+ },
+ "subs": {
+  "font": "Prompt",
+  "file": "Prompt-Bold.ttf",
+  "ass_font": "Prompt",
+  "weight": 700,
+  "size": 64,
+  "color": "#111111",
+  "box": "#FFFFFF@40",
+  "box_pad": 12,
+  "kw_color": "#2F6BFF",
+  "kw_pop": false
+ },
+ "audio": {
+  "music": {
+   "mood": "product_chill",
+   "gain_db": -13
+  }
+ }
+}
