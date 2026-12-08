@@ -41,6 +41,31 @@ def lint(shots, codes, target=None):
         out.append(f"มีช็อตที่มีหลายคนในเฟรม {two} ช็อต ให้เหลือไม่เกิน {TWO_MAX} ช็อต ที่เหลือเป็นช็อตคนเดียว")
     if target and len(shots) < max(5, int(target * 0.7)):
         out.append(f"บทมีแค่ {len(shots)} ช็อต ต้องมีประมาณ {target} ช็อต")
+    out += _place_jumps(shots)
+    return out
+
+
+def _place_jumps(shots, within=3):
+    """A character seen at one place, then elsewhere, then back at the first place within a few shots: the same
+    scene got split across two places (the rebirth pilot had the heroine answer the prince 'in his study' between
+    two bridal-chamber shots)."""
+    out, seen = [], {}
+    for k, s in enumerate(shots, 1):
+        loc = s.get("loc")
+        if not loc:
+            continue
+        for code in {s.get("who")} | set(s.get("in") or []):
+            if not code:
+                continue
+            hist = seen.setdefault(code, [])
+            away = hist[-1][0] if hist else 0
+            if len(hist) >= 2 and hist[-1][1] != loc and hist[-2][1] == loc \
+                    and k - away <= within and away - hist[-2][0] <= within:
+                msg = (f"ช็อต {away} พาตัวละคร {code} ไปอยู่ {hist[-1][1]} ระหว่างช็อต {hist[-2][0]} กับ {k} ที่อยู่ {loc} "
+                       f"ถ้าเป็นฉากเดียวกันให้ช็อต {away} อยู่ {loc} ด้วย")
+                if msg not in out:
+                    out.append(msg)
+            hist.append((k, loc))
     return out
 
 

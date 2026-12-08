@@ -206,6 +206,25 @@ class Prompts(unittest.TestCase):
 
 
 # ---------- the script doctor ----------
+class PlaceJumps(unittest.TestCase):
+    def shots(self, places):
+        return [{"who": w, "in": [w], "loc": loc, "beat": "TWIST", "line": "x" * 30} for w, loc in places]
+
+    def test_a_scene_split_across_two_places_is_flagged(self):
+        # the rebirth pilot: A in the bridal chamber, then answering the prince "in his study", then back
+        sh = self.shots([("A", "L1"), ("B", "L1"), ("C", "L4"), ("A", "L4"), ("B", "L1"), ("A", "L1")])
+        probs = doctor._place_jumps(sh)
+        self.assertEqual(len(probs), 1)
+        self.assertIn("ช็อต 4 พาตัวละคร A ไปอยู่ L4 ระหว่างช็อต 1 กับ 6", probs[0])
+
+    def test_a_real_change_of_scene_is_fine(self):
+        sh = self.shots([("A", "L1"), ("A", "L1"), ("A", "L2"), ("B", "L2"), ("A", "L2"), ("A", "L2")])
+        self.assertEqual(doctor._place_jumps(sh), [])
+        # coming back much later is a new scene, not a split one
+        far = self.shots([("A", "L1"), ("A", "L2"), ("B", "L2"), ("B", "L2"), ("B", "L2"), ("A", "L1")])
+        self.assertEqual(doctor._place_jumps(far), [])
+
+
 class Doctor(unittest.TestCase):
     def setUp(self):
         self.sr = made_series()
