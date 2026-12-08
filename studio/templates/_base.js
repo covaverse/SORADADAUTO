@@ -24,6 +24,22 @@
     var cs = getComputedStyle(el);
     var size = parseFloat(cs.fontSize);
     var minSize = parseFloat(el.getAttribute('data-fit-min')) || size * 0.4;
+    // data-fit-one="px": a text allowed several lines takes one if it fits there at this size or larger (no word
+    // left alone on a second line, no key word split); otherwise it wraps as data-fit-lines allows
+    var one = parseFloat(el.getAttribute('data-fit-one'));
+    if (lines > 1 && one > 0) {
+      el.style.display = 'inline-block';
+      el.style.maxWidth = '99999px';
+      el.style.whiteSpace = 'nowrap';
+      var s1 = size;
+      for (var j = 0; j < 60 && el.scrollWidth > max + 1 && s1 * 0.95 >= one; j++) {
+        s1 *= 0.95;
+        el.style.fontSize = s1 + 'px';
+      }
+      if (el.scrollWidth <= max + 1) return;
+      el.style.whiteSpace = '';
+      el.style.fontSize = size + 'px';
+    }
     el.style.display = 'inline-block';
     el.style.maxWidth = (lines > 1 ? max : 99999) + 'px';
     if (lines <= 1) el.style.whiteSpace = 'nowrap';
