@@ -37,6 +37,9 @@ def main():
                               args=["--disable-gpu", "--font-render-hinting=none", "--disable-lcd-text",
                                     "--allow-file-access-from-files"])
         page = b.new_page(viewport={"width": 1080, "height": 1920}, device_scale_factor=1)
+        # cards only ever need local files (page, fonts, images): nothing may reach the network
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(("file:", "data:", "about:"))
+                   else route.abort())
         measure_url = None
         for line in sys.stdin:
             line = line.strip()

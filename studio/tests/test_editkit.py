@@ -1,13 +1,13 @@
 """Editor pieces that need neither ffmpeg nor the card browser.
 Run from the app folder:  python -m unittest discover -s studio/tests -t ."""
-import os, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(os.path.dirname(HERE))
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from studio.editkit import encode, plan, textkit  # noqa: E402
+from studio.editkit import encode, motion, plan, textkit  # noqa: E402
 
 
 def segs_of(line):
@@ -117,6 +117,39 @@ class Budget(unittest.TestCase):
     def test_floor_and_cap(self):
         self.assertEqual(encode.budget_kbps(5, 44), 14000)
         self.assertEqual(encode.budget_kbps(100000, 44), 700)
+
+
+class CardTemplating(unittest.TestCase):
+    """Card text comes from meta.ai scripts and product titles: it must never become markup or script."""
+    BAD = "x</script><script>alert(1)</script> & <!-- " + chr(0x2028) + chr(0x2029)
+
+    def test_script_values_cannot_close_the_script(self):
+        out = motion._subst("var raw = {{{v}}};", {"v": json.dumps(self.BAD, ensure_ascii=False)})
+        for s in ("</script>", "<script>", "<!--", chr(0x2028), chr(0x2029)):
+            self.assertNotIn(s, out)
+        self.assertEqual(json.loads(out[len("var raw = "):-1]), self.BAD)
+
+    def test_plain_text_and_objects_in_scripts_are_json_encoded(self):
+        out = motion._subst("{{{a}}}|{{{b}}}", {"a": "a</script>", "b": {"k": "<x>"}})
+        a, b = out.split("|")
+        self.assertEqual(json.loads(a), "a</script>")
+        self.assertEqual(json.loads(b), {"k": "<x>"})
+        self.assertNotIn("<", out)
+
+    def test_html_values_are_escaped(self):
+        self.assertEqual(motion._subst("<p>{{t}}</p>", {"t": "<b>&"}), "<p>&lt;b&gt;&amp;</p>")
+
+    def test_theme_values_cannot_break_out_of_the_style(self):
+        page = motion.card_html("hook_drama", {"hook_json": '"x"'},
+                                {"acc": "#e9c46a", "bad": "red}</style><script>alert(1)</script>"}, 100, 100, (0.6, 1.2, 0.4))
+        self.assertIn("--acc:#e9c46a", page)
+        self.assertNotIn("--bad", page)
+
+    def test_title_separator_only_with_a_name(self):
+        page = motion.card_html("title_power", {"ep": "EP1", "name": ""}, {}, 100, 100, (0.6, 1.2, 0.4))
+        self.assertNotIn(" · ", page)
+        page = motion.card_html("title_power", {"ep": "EP1", "name": "นิล"}, {}, 100, 100, (0.6, 1.2, 0.4))
+        self.assertIn("EP1 · นิล", page)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,11 @@ FONT_FILES = {
 }
 
 
+def _text(p):
+    with open(p, encoding="utf-8") as fh:
+        return fh.read()
+
+
 def file_url(p):
     return "file:///" + os.path.abspath(p).replace("\\", "/")
 
@@ -50,7 +55,7 @@ def fonts_css():
                              f"src:url('{file_url(p)}') format('truetype');font-display:block}}")
     css = "\n".join(rules)
     os.makedirs(CACHE, exist_ok=True)
-    if not os.path.exists(path) or open(path, encoding="utf-8").read() != css:
+    if not os.path.exists(path) or _text(path) != css:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(css)
     return path
@@ -122,19 +127,40 @@ def measure(items):
 
 
 # ---------- cards ----------
+def js_safe(s):
+    """A JSON value made safe to sit inside <script>: no '</script>', no HTML comments, no JS line separators."""
+    return s.translate(_JS_SAFE)
+
+
+# '<' '>' '&' U+2028 U+2029 -> 6-character JS escapes (valid inside JSON strings, inert to the HTML parser)
+_JS_SAFE = {ord(c): chr(92) + "u%04x" % ord(c) for c in ("<", ">", "&", chr(0x2028), chr(0x2029))}
+
+
 def _subst(body, data):
+    """{{key}} -> HTML-escaped text; {{{key}}} -> a JSON value for a script (a str is taken as text and encoded)."""
     def rep(m):
         raw, key = m.group(1) == "{", m.group(2).strip()
         v = data.get(key, "")
+        if raw:
+            if isinstance(v, str):
+                try:
+                    json.loads(v)  # already JSON (e.g. hook_json)
+                except ValueError:
+                    v = json.dumps(v, ensure_ascii=False)
+            else:
+                v = json.dumps(v, ensure_ascii=False)
+            return js_safe(v)
         if isinstance(v, (list, dict)):
             v = json.dumps(v, ensure_ascii=False)
-        return str(v) if raw else html.escape(str(v))
+        return html.escape(str(v))
     return re.sub(r"\{\{(\{?)\s*([\w.]+)\s*\}?\}\}", rep, body)
 
 
 def card_html(tpl, data, theme, w, h, timing):
-    body = open(os.path.join(TEMPLATES, tpl + ".html"), encoding="utf-8").read()
-    vars_ = ";".join(f"--{k}:{v}" for k, v in (theme or {}).items())
+    data = dict(data, name_tail=(" · " + str(data["name"])) if data.get("name") else "")
+    body = _text(os.path.join(TEMPLATES, tpl + ".html"))
+    vars_ = ";".join(f"--{k}:{v}" for k, v in (theme or {}).items()
+                     if re.fullmatch(r"[\w-]{1,40}", str(k)) and re.fullmatch(r"[#\w .,%()-]{1,120}", str(v)))
     intro, hold, outro = timing
     return (f'<!doctype html><html><head><meta charset="utf-8">'
             f'<link rel="stylesheet" href="{file_url(fonts_css())}">'
@@ -147,9 +173,9 @@ def card_html(tpl, data, theme, w, h, timing):
 
 
 def card_key(tpl, data, theme, w, h, timing, hold_fps):
-    parts = [open(os.path.join(TEMPLATES, tpl + ".html"), encoding="utf-8").read(),
-             open(os.path.join(TEMPLATES, "_base.css"), encoding="utf-8").read(),
-             open(os.path.join(TEMPLATES, "_base.js"), encoding="utf-8").read(),
+    parts = [_text(os.path.join(TEMPLATES, tpl + ".html")),
+             _text(os.path.join(TEMPLATES, "_base.css")),
+             _text(os.path.join(TEMPLATES, "_base.js")),
              json.dumps([data, theme, w, h, timing, hold_fps], ensure_ascii=False, sort_keys=True), "v3"]
     return hashlib.sha1("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
