@@ -1,0 +1,51 @@
+{
+ "id": "drama_horror",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "ผี/สยองขวัญ",
+ "desc": "สีเย็นซีด เงาลึก ตัวอักษรกะพริบ หัวใจเต้น",
+ "variant": "horror",
+ "theme": {
+  "acc": "#7a0000",
+  "acc2": "#ff3b3b"
+ },
+ "grade": {
+  "preset": "horror_cold",
+  "strength": 0.95,
+  "vignette": 0.5,
+  "grain": 6
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_horror",
+   "sfx": "glitch",
+   "sfx_gain": -10
+  },
+  "name": {
+   "tpl": "name_modern",
+   "sfx": "heartbeat"
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "sfx": "heartbeat",
+   "punch": 1.06
+  },
+  "TWIST": {
+   "sfx": "stinger",
+   "shake": 0.5
+  },
+  "CLIFF": {
+   "sfx": "heartbeat"
+  }
+ },
+ "subs": {
+  "kw_color": "#FF3B3B"
+ },
+ "audio": {
+  "music": {
+   "mood": "horror",
+   "gain_db": -15
+  }
+ }
+}

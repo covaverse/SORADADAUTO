@@ -1,0 +1,432 @@
+"""Draw a cutlist into edit/out/<look>.mp4 (final.mp4 is never touched).
+
+Stage A, one ffmpeg per shot (cached, three at a time): trim, grade LUT, 1080x1920, freezes, camera move (push/pull,
+punch, shake, whip) with sub-pixel `perspective`, tints, sharpening, flashes.
+Sound, in numpy: every shot's dialogue levelled, music bed ducked under speech, effects placed, then two-pass loudnorm.
+Stage C, one ffmpeg: the shots joined, motion cards laid over, Thai subtitles (libass + HarfBuzz), x264 inside the
+size budget. A card that fails to render is left out; the rest of the episode still renders."""
+import concurrent.futures as cf, hashlib, json, os, time
+
+import numpy as np
+
+from .. import FONTS
+from . import encode, ff, grade, motion, sound, textkit
+from .plan import FPS, load_or_plan, save_cutlist
+
+VERSION = 1
+W, H = 1080, 1920
+SPF = sound.SR // FPS          # audio samples per video frame (2000)
+WHIP_F = 5                     # frames of whip on each side of a cut
+SHAKE_PX = 16
+
+
+def _f(x):
+    return f"{float(x):.5f}".rstrip("0").rstrip(".") or "0"
+
+
+# ---------- stage A ----------
+def camera(sh, whip_out):
+    """perspective corner expressions for the shot's camera move. Time T = output frame / 24 inside the shot."""
+    T = f"(min(in,{sh['frames'] - 1})/24)"   # ffmpeg may filter a frame past the end; keep time inside the shot
+    D = sh["frames"] / FPS
+    p = sh["push"]
+    z = f"1+{_f(p)}*(1-{T}/{_f(D)})" if sh.get("pull") else f"1+{_f(p)}*{T}/{_f(D)}"
+    dx, dy = "0", "0"
+    fh = sh.get("nh", 0) / FPS
+    L = f"({T}-{_f(fh)})" if fh else T      # time since the picture started moving (after a name-card freeze)
+    on = f"gte({T},{_f(fh)})*" if fh else ""
+    if sh.get("punch", 0) > 1:
+        z += f"+{on}{_f(sh['punch'] - 1)}*pow(max(0,1-{L}/0.45),3)"
+    if sh.get("shake", 0) > 0:
+        sd = _f(sh["shake"])
+        z += f"+{on}0.035*max(0,1-{L}/{sd})"
+        dx = f"{on}{SHAKE_PX}*max(0,1-{L}/{sd})*sin(2*PI*17*{L})"
+        dy = f"{on}{SHAKE_PX}*max(0,1-{L}/{sd})*sin(2*PI*13*{L}+1)"
+    w = _f(WHIP_F / FPS)
+    if sh.get("trans_in") == "whip":
+        u = f"pow(max(0,1-{T}/{w}),2)"
+        z += f"+0.16*{u}"
+        dx = f"({dx})+{_f(W * 0.12)}*{u}"
+    if whip_out:
+        u = f"pow(max(0,({T}-{_f(D - WHIP_F / FPS)})/{w}),2)"
+        z += f"+0.16*{u}"
+        dx = f"({dx})-{_f(W * 0.12)}*{u}"
+    if sh.get("cliff"):
+        tf = (sh["nh"] + sh["n_src"]) / FPS
+        fz = max(0.5, sh["nt"] / FPS)
+        z = f"({z})*(1+{_f(sh['cliff']['zoom'] - 1)}*min(1,max(0,{T}-{_f(tf)})/{_f(fz)}))"
+    cx, cy = sh["focus"]
+    Z = f"max(1,{z})"
+    x0 = f"clip({_f(cx)}*W*(1-1/{Z})+({dx}),0,W-W/{Z})"
+    y0 = f"clip({_f(cy)}*H*(1-1/{Z})+({dy}),0,H-H/{Z})"
+    x1, y1 = f"{x0}+W/{Z}", y0
+    x2, y2 = x0, f"{y0}+H/{Z}"
+    x3, y3 = f"{x0}+W/{Z}", f"{y0}+H/{Z}"
+    pts = dict(x0=x0, y0=y0, x1=x1, y1=y1, x2=x2, y2=y2, x3=x3, y3=y3)
+    return "perspective=" + ":".join(f"{k}='{v}'" for k, v in pts.items()) + \
+        ":interpolation=cubic:sense=source:eval=frame"
+
+
+def shot_graph(sh, cl, lut_rel, whip_out, grain):
+    gr = cl["grade"]
+    D = sh["frames"] / FPS
+    fh = sh["nh"] / FPS
+    ch = ["setpts=PTS-STARTPTS", "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+          "fps=24", "scale=iw:ih:in_color_matrix=bt709:in_range=tv", "format=gbrp",
+          f"lut3d=file='{lut_rel}':interp=tetrahedral",
+          "scale=1080:1920:flags=lanczos:out_color_matrix=bt709:out_range=tv", "format=yuv420p",
+          f"tpad=start={sh['nh']}:stop=-1:start_mode=clone:stop_mode=clone",
+          camera(sh, whip_out == "whip")]
+    sat = []
+    if sh.get("tint") and sh["nh"]:
+        sat.append(f"if(lt(t,{_f(fh)}),{_f(sh['tint'].get('sat', 0.6))},1)")
+    if sh.get("cliff"):
+        tf = (sh["nh"] + sh["n_src"]) / FPS
+        keep = 1 - float(sh["cliff"].get("desat", 0.5))
+        sat.append(f"if(gte(t,{_f(tf)}),max({_f(keep)},1-(t-{_f(tf)})/0.35*{_f(1 - keep)}),1)")
+    if sat:
+        ch.append("hue=s='" + "*".join(sat) + "'")
+    if sh.get("tint") and sh["nh"] and sh["tint"].get("bright"):
+        ch.append(f"eq=brightness={_f(sh['tint']['bright'])}:enable='lt(t,{_f(fh)})'")
+    if gr.get("sharpen"):
+        ch.append(f"cas=strength={_f(gr['sharpen'])}")
+    if gr.get("vignette"):
+        ch.append(f"vignette=angle={_f(min(1.2, gr['vignette'] * 1.3))}")
+    if grain:
+        ch.append(f"noise=alls={int(grain)}:allf=t")
+    if sh.get("flash"):
+        ch.append(f"fade=t=in:st={_f(fh)}:d=0.22:color=white")
+    if sh.get("trans_in") == "flash":
+        ch.append("fade=t=in:st=0:d=0.2:color=white")
+    # whip: horizontal blur strongest at the cut, easing off over WHIP_F frames on each side
+    for size, a, b in ((34, 0, 2), (18, 2, 4), (8, 4, WHIP_F)):
+        if sh.get("trans_in") == "whip":
+            ch.append(f"avgblur=sizeX={size}:sizeY=1:enable='between(n,{a},{b - 1})'")
+        if whip_out == "whip":
+            n = sh["frames"]
+            ch.append(f"avgblur=sizeX={size}:sizeY=1:enable='between(n,{n - b},{n - a - 1})'")
+    if whip_out == "flash":
+        ch.append(f"fade=t=out:st={_f(D - 2 / FPS)}:d={_f(2 / FPS)}:color=white")
+    ch.append("format=yuv420p")
+    return "[0:v]" + ",".join(ch) + "[v]"
+
+
+def _enc_a():
+    if ff.nvenc_ok():
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "constqp", "-qp", "18", "-bf", "0", "-g", "48"], "nv18"
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-g", "48"], "x15"
+
+
+def stage_a(job_dir, cl, cache, log):
+    """Render every shot (cached by its settings); returns the file names in order."""
+    edit = os.path.join(job_dir, "edit")
+    enc, enc_key = _enc_a()
+    gr = cl["grade"]
+    kbps = encode.budget_kbps(cl["dur"], cl["encode"]["max_mb"])
+    grain = gr.get("grain", 0) if kbps >= 6000 else 0
+    shots = cl["shots"]
+    jobs = []
+    for k, sh in enumerate(shots):
+        nxt = shots[k + 1]["trans_in"] if k + 1 < len(shots) else "cut"
+        whip_out = nxt if nxt in ("whip", "flash") else None  # what the next cut needs from this shot's end
+        lut = f"{gr['preset']}_{gr['strength']:.2f}_{sh['stops']:+.3f}.cube"
+        lut_path = os.path.join(cache, "..", "luts", lut)
+        if not os.path.exists(lut_path):
+            grade.make_lut(lut_path, gr["preset"], gr["strength"], sh["stops"])
+        lut_rel = os.path.relpath(lut_path, edit).replace("\\", "/")
+        graph = shot_graph(sh, cl, lut_rel, whip_out, grain)
+        clip = os.path.join(job_dir, "clips", sh["clip"])
+        key = hashlib.sha1(json.dumps([VERSION, enc_key, graph, sh["in"], sh["n_src"], sh["frames"],
+                                       os.path.getsize(clip), int(os.path.getmtime(clip))]).encode()).hexdigest()[:14]
+        name = f"a_{k:02d}_{key}.mp4"
+        jobs.append((k, sh, clip, graph, name))
+
+    def one(job):
+        k, sh, clip, graph, name = job
+        out = os.path.join(cache, name)
+        if os.path.exists(out):
+            return name, 0.0
+        t0 = time.time()
+        gfile = os.path.join(cache, f"graph_a{k:02d}.txt")
+        with open(gfile, "w", encoding="utf-8") as f:
+            f.write(graph)
+        ss = max(0.0, sh["in"] - 0.5 / FPS)
+        tmp = out + ".tmp.mp4"
+        ff.run(["-ss", _f(ss), "-t", _f(sh["n_src"] / FPS), "-i", clip,
+                "-/filter_complex", os.path.relpath(gfile, edit).replace("\\", "/"), "-map", "[v]", "-an",
+                *enc, "-pix_fmt", "yuv420p", *encode.COLOR, "-frames:v", str(sh["frames"]), "-r", "24", tmp], cwd=edit)
+        os.replace(tmp, out)
+        return name, time.time() - t0
+
+    names = [None] * len(jobs)
+    with cf.ThreadPoolExecutor(3) as ex:
+        futs = {ex.submit(one, j): j[0] for j in jobs}
+        for fu in cf.as_completed(futs):
+            k = futs[fu]
+            name, took = fu.result()
+            names[k] = name
+            if took:
+                log(f"ช็อต {k + 1}/{len(jobs)} เสร็จ ({took:.0f}s)")
+    return names
+
+
+# ---------- sound ----------
+def _fade_edges(x, n=384):
+    n = min(n, len(x) // 2)
+    if n > 0:
+        r = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+        x[:n] *= r
+        x[-n:] *= r[::-1]
+    return x
+
+
+def mix(job_dir, cl, cache, log):
+    n = cl["frames"] * SPF
+    dlg = np.zeros((n, 2), np.float32)
+    audio = {}
+    for sh in cl["shots"]:
+        p = os.path.join(job_dir, "clips", sh["clip"])
+        if p not in audio:
+            audio[p] = sound.read_audio(p)
+        a = audio[p]
+        i0 = int(round(sh["in"] * sound.SR))
+        seg = a[i0:i0 + sh["n_src"] * SPF].copy()
+        if not len(seg):
+            continue
+        seg = _fade_edges(seg * sound.db(sh.get("gain_db", 0.0)))
+        at = (sh["f0"] + sh["nh"]) * SPF
+        dlg[at:at + len(seg)] += seg[: n - at]
+    track = dlg.copy()
+    mu = cl.get("music")
+    own = None
+    if mu:
+        bed, own = sound.music(mu["mood"], n / sound.SR + 0.5, mu.get("seed", 1))
+        bed = np.pad(bed, ((0, max(0, n - len(bed))), (0, 0)))[:n]
+        bed = _norm_lufs(bed, -14.0, cache)  # the look's gain_db is relative to a -14 LUFS bed
+        g = sound.duck_curve(dlg, mu.get("duck_db", -9.0))[:n]
+        g = np.pad(g, (0, n - len(g)), constant_values=1.0)
+        auto = np.ones(n, np.float32)
+        sr = sound.SR
+
+        def ramp(a, b, v0, v1):
+            a, b = max(0, int(a * sr)), min(n, int(b * sr))
+            if b > a:
+                auto[a:b] *= np.linspace(v0, v1, b - a, dtype=np.float32)
+
+        for t in mu.get("dips") or []:
+            ramp(t - 0.12, t - 0.02, 1.0, 0.25)
+            auto[int(max(0, t - 0.02) * sr):int(min(n / sr, t + 0.45) * sr)] *= 0.25
+            ramp(t + 0.45, t + 1.1, 0.25, 1.0)
+        if mu.get("stop") is not None:
+            s = mu["stop"]
+            ramp(s - 0.05, s + 0.2, 1.0, 0.0)
+            auto[int(min(n, (s + 0.2) * sr)):] = 0.0
+            r = mu.get("resume")
+            if r is not None:
+                a, b = int(r * sr), min(n, int((r + 0.9) * sr))
+                if b > a:
+                    auto[a:b] = np.linspace(0, 0.7, b - a, dtype=np.float32)
+                auto[b:] = 0.7
+        fo = int(min(1.2, n / sr / 4) * sr)  # always fade out at the very end
+        auto[-fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
+        track += bed * (sound.db(mu.get("gain_db", -22)) * g * auto)[:, None]
+    for e in cl.get("sfx") or []:
+        try:
+            sound.place(track, sound.sfx(e["name"]), e["at"], e.get("gain", -10))
+        except KeyError:
+            log(f"ไม่รู้จักเสียง {e['name']}")
+    peak = float(np.abs(track).max()) if len(track) else 0
+    if peak > 0.97:
+        track *= 0.97 / peak
+    raw = os.path.join(cache, "mix_raw.wav")
+    sound.write_wav(raw, track)
+    out = os.path.join(cache, "mix.wav")
+    sound.loudnorm(raw, out, cl["audio"].get("target_lufs", -14.0), tp=-2.0)  # headroom for the AAC encode
+    stats = {}
+    if mu:  # how far the music sits under the speech (want >= 12 LU)
+        from . import analyze
+        sound.write_wav(os.path.join(cache, "qa_dialog.wav"), dlg)
+        sound.write_wav(os.path.join(cache, "qa_music.wav"), track - dlg - _sfx_only(cl, n))
+        d, m = analyze.lufs(os.path.join(cache, "qa_dialog.wav")), analyze.lufs(os.path.join(cache, "qa_music.wav"))
+        stats = {"dialog_lufs": d, "music_lufs": m, "music_under_lu": round(d - m, 1) if d and m else None}
+        for f in ("qa_dialog.wav", "qa_music.wav"):
+            os.remove(os.path.join(cache, f))
+    return out, own, stats
+
+
+def _norm_lufs(x, target, cache):
+    from . import analyze
+    p = os.path.join(cache, "qa_bed.wav")
+    sound.write_wav(p, x * 0.5)  # headroom so the measurement never sees clipping
+    lv = analyze.lufs(p)
+    os.remove(p)
+    return x if lv is None else x * sound.db(target - (lv + 6.02))
+
+
+def _sfx_only(cl, n):
+    x = np.zeros((n, 2), np.float32)
+    for e in cl.get("sfx") or []:
+        try:
+            sound.place(x, sound.sfx(e["name"]), e["at"], e.get("gain", -10))
+        except KeyError:
+            pass
+    return x
+
+
+# ---------- stage C ----------
+def cards(cl, log):
+    out = []
+    for c in cl.get("cards") or []:
+        try:
+            path, dur = motion.render_card(c["tpl"], c["data"], cl.get("theme"), tuple(c["size"]), tuple(c["timing"]),
+                                           c.get("hold_fps", 0), log=log)
+            out.append(dict(c, path=path, dur=dur))
+        except Exception as e:  # a broken card is left out; the episode still renders
+            log(f"การ์ด {c['tpl']} ใช้ไม่ได้ ข้ามไป: {str(e)[:160]}")
+    return out
+
+
+def stage_c(job_dir, cl, cache, names, wav, cds, ass_rel, out, log):
+    edit = os.path.join(job_dir, "edit")
+    lst = os.path.join(cache, "list.ffconcat")
+    with open(lst, "w", encoding="utf-8") as f:
+        f.write("ffconcat version 1.0\n")
+        for nm in names:
+            f.write(f"file '{nm}'\n")
+    args = ["-f", "concat", "-safe", "0", "-i", os.path.relpath(lst, edit).replace("\\", "/"), "-i", wav]
+    parts, cur = ["[0:v]setpts=PTS-STARTPTS[b0]"], "b0"
+    for i, c in enumerate(cds):
+        args += ["-i", c["path"]]
+        at = max(0.0, c["at"])
+        lab = f"c{i}"
+        parts.append(f"[{i + 2}:v]setpts=PTS-STARTPTS+{_f(at)}/TB,scale=iw:ih:out_color_matrix=bt709:out_range=tv,"
+                     f"format=yuva420p[{lab}]")
+        nxt = f"b{i + 1}"
+        parts.append(f"[{cur}][{lab}]overlay=x={int(c.get('x', 0))}:y={int(c.get('y', 0))}:eof_action=pass:"
+                     f"enable='between(t,{_f(at)},{_f(at + c['dur'])})'[{nxt}]")
+        cur = nxt
+    fonts = os.path.relpath(FONTS, edit).replace("\\", "/")
+    if ass_rel:
+        parts.append(f"[{cur}]ass=filename='{ass_rel}':fontsdir='{fonts}':shaping=complex,format=yuv420p[vout]")
+    else:
+        parts.append(f"[{cur}]format=yuv420p[vout]")
+    gfile = os.path.join(cache, "graph_c.txt")
+    with open(gfile, "w", encoding="utf-8") as f:
+        f.write(";\n".join(parts))
+    kbps = encode.budget_kbps(cl["dur"], cl["encode"]["max_mb"])
+    tmp = out + ".tmp.mp4"
+    ff.run([*args, "-/filter_complex", os.path.relpath(gfile, edit).replace("\\", "/"), "-map", "[vout]", "-map", "1:a",
+            *encode.video_args(kbps, fps=FPS), "-r", "24", *encode.audio_args(128), "-t", _f(cl["frames"] / FPS),
+            "-movflags", "+faststart", tmp], cwd=edit)
+    os.replace(tmp, out)
+    return kbps
+
+
+# ---------- QA ----------
+def qa(out, cl):
+    inf = ff.info(out)
+    err = ff.run_stats(["-i", out, "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"])
+    import re
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
+    tp = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", err)
+    return {"size_mb": round(inf["size"] / encode.MIB, 2), "dur": round(inf["duration"], 3), "fps": round(inf["fps"], 3),
+            "want_dur": round(cl["frames"] / FPS, 3), "lufs": float(m[-1]) if m else None,
+            "true_peak": float(tp[-1]) if tp else None, "fits": inf["size"] <= cl["encode"]["max_mb"] * encode.MIB}
+
+
+def sheet(out, cl, path):
+    """A contact sheet of the moments that matter: hook, title, name cards, twist, cliffhanger, end card."""
+    from PIL import Image, ImageDraw
+    marks = [("hook", 1.2)]
+    for c in cl.get("cards") or []:
+        if c["kind"] == "title":
+            marks.append(("title", c["at"] + c["timing"][0] + 0.3))
+        if c["kind"] == "name":
+            marks.append((c["data"]["name"], c["at"] + c["timing"][0] + 0.2))
+        if c["kind"] == "trans":
+            marks.append(("trans", c["at"] + c["timing"][0]))
+        if c["kind"] == "end":
+            marks.append(("end", c["at"] + c["timing"][0] + 0.5))
+    for sh in cl["shots"]:
+        if sh["beat"] == "TWIST":
+            marks.append(("twist", sh["t0"] + sh["nh"] / FPS + 0.12))
+        if sh.get("cliff"):
+            marks.append(("cliff", sh["cliff"]["at"] + 0.6))
+    for s in (cl.get("subs") or [])[2:3]:
+        marks.append(("sub", (s["s"] + s["e"]) / 2))
+    marks = sorted(marks, key=lambda m: m[1])[:15]
+    tiles = []
+    tmpdir = os.path.join(os.path.dirname(path), "_sheet")
+    os.makedirs(tmpdir, exist_ok=True)
+    for i, (lab, t) in enumerate(marks):
+        f = os.path.join(tmpdir, f"{i:02d}.jpg")
+        try:
+            ff.run(["-ss", _f(max(0, t)), "-i", out, "-frames:v", "1", "-vf", "scale=360:640", "-q:v", "3", f])
+            im = Image.open(f).convert("RGB")
+        except Exception:
+            continue
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 0, 360, 26], fill=(0, 0, 0))
+        d.text((6, 6), f"{t:6.2f}s {lab}"[:40].encode("ascii", "replace").decode(), fill=(255, 255, 0))
+        tiles.append(im)
+    cols = 5
+    rows = max(1, (len(tiles) + cols - 1) // cols)
+    S = Image.new("RGB", (360 * cols, 640 * rows), "white")
+    for i, im in enumerate(tiles):
+        S.paste(im, ((i % cols) * 360, (i // cols) * 640))
+    S.save(path, quality=85)
+    for f in os.listdir(tmpdir):
+        os.remove(os.path.join(tmpdir, f))
+    os.rmdir(tmpdir)
+    return path
+
+
+# ---------- all of it ----------
+def render(job_dir, look_id, log=print, replan=False, cutlist=None, make_sheet=True):
+    t_start = time.time()
+    cl = cutlist or load_or_plan(job_dir, look_id, log=log, replan=replan)
+    edit = os.path.join(job_dir, "edit")
+    cache = os.path.join(edit, "cache", look_id)
+    os.makedirs(cache, exist_ok=True)
+    outdir = os.path.join(edit, "out")
+    os.makedirs(outdir, exist_ok=True)
+    out = os.path.join(outdir, f"{look_id}.mp4")
+    log(f"ตัดต่อ {cl['job']} ลุค {look_id}: {len(cl['shots'])} ช็อต ยาว {cl['dur']:.1f} วิ")
+    t = time.time()
+    with cf.ThreadPoolExecutor(2) as ex:
+        fa = ex.submit(stage_a, job_dir, cl, cache, log)
+        fm = ex.submit(mix, job_dir, cl, cache, log)
+        cds = cards(cl, log)
+        names = fa.result()
+        wav, own, mstats = fm.result()
+    log(f"ภาพทีละช็อต + เสียง + การ์ด {time.time() - t:.0f}s")
+    ass_rel = None
+    if cl.get("subs"):
+        ass = os.path.join(cache, "subs.ass")
+        textkit.build_ass(cl["subs"], cl["subs_style"], ass)
+        ass_rel = os.path.relpath(ass, edit).replace("\\", "/")
+    t = time.time()
+    kbps = stage_c(job_dir, cl, cache, names, wav, cds, ass_rel, out, log)
+    log(f"ประกอบ + เข้ารหัส {time.time() - t:.0f}s ({kbps} kbps)")
+    if not encode.fits(out, cl["encode"]["max_mb"]):
+        encode.fit_mb(out, cl["encode"]["max_mb"], log=log)
+    rep = qa(out, cl)
+    rep.update(mstats)
+    rep.update(look=look_id, kbps=kbps, took=round(time.time() - t_start, 1), music_file=own,
+               cards=[c["tpl"] for c in cds], skipped_cards=len(cl.get("cards") or []) - len(cds), t=time.time())
+    if make_sheet:
+        try:
+            rep["sheet"] = os.path.basename(sheet(out, cl, os.path.join(outdir, f"{look_id}_sheet.jpg")))
+        except Exception as e:
+            log(f"ทำภาพสรุปไม่ได้: {e}")
+    with open(os.path.join(outdir, f"{look_id}.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    keep = set(names)  # stage-A files of older edits of this look are dropped
+    for fn in os.listdir(cache):
+        if fn.startswith("a_") and fn.endswith(".mp4") and fn not in keep:
+            try:
+                os.remove(os.path.join(cache, fn))
+            except OSError:
+                pass
+    log(f"เสร็จ {look_id}: {rep['size_mb']} MB, {rep['dur']}s, {rep['lufs']} LUFS ({rep['took']:.0f}s)")
+    return dict(rep, path=out)

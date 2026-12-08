@@ -1,0 +1,53 @@
+{
+ "id": "drama_kdrama",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "ซีรีส์เกาหลีโรแมนติก",
+ "desc": "พาสเทลนุ่ม ฟอนต์เซอริฟ ประกายดาว เปียโน",
+ "variant": "kdrama",
+ "theme": {
+  "acc": "#ffc2d9",
+  "acc2": "#ff8fb8",
+  "glow": "rgba(40,20,40,.55)",
+  "leak1": "rgba(255,190,210,.9)",
+  "leak2": "rgba(255,220,170,.8)"
+ },
+ "grade": {
+  "preset": "kdrama_soft",
+  "strength": 0.85,
+  "vignette": 0.15
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_soft",
+   "sfx": "sparkle",
+   "sfx_gain": -12
+  },
+  "name": {
+   "tpl": "name_modern"
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "sfx": "sparkle",
+   "punch": 1.05
+  },
+  "TWIST": {
+   "flash": true,
+   "sfx": "riser",
+   "shake": 0
+  }
+ },
+ "cuts": {
+  "location_change": "leak"
+ },
+ "subs": {
+  "kw_color": "#FF8FB8"
+ },
+ "audio": {
+  "music": {
+   "mood": "romance",
+   "gain_db": -17
+  }
+ }
+}

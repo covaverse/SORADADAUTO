@@ -1,0 +1,37 @@
+{
+ "id": "drama_mystery",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "สืบสวน/ลึกลับ",
+ "desc": "ทีลเข้ม ตัวอักษรเทค เสียงนาฬิกา",
+ "variant": "mystery",
+ "theme": {
+  "acc": "#38d9c0",
+  "acc2": "#1b7f74",
+  "glow": "rgba(0,20,25,.65)"
+ },
+ "grade": {
+  "preset": "mystery_teal",
+  "strength": 0.85,
+  "vignette": 0.35
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_soft",
+   "sfx": "tick",
+   "sfx_gain": -8
+  },
+  "name": {
+   "tpl": "name_modern"
+  }
+ },
+ "subs": {
+  "kw_color": "#38D9C0"
+ },
+ "audio": {
+  "music": {
+   "mood": "mystery",
+   "gain_db": -16
+  }
+ }
+}

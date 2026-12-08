@@ -1,0 +1,69 @@
+{
+ "id": "drama_palace",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "วังจีนโบราณ",
+ "desc": "ทองแดงเข้ม ฟอนต์พู่กัน ตราประทับแดง ม่านหมึก กู่เจิง",
+ "variant": "palace",
+ "theme": {
+  "acc": "#e9c46a",
+  "acc2": "#a61b12",
+  "ink": "#0d0906"
+ },
+ "grade": {
+  "preset": "palace_gold",
+  "strength": 0.9,
+  "vignette": 0.35,
+  "grain": 4
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_palace",
+   "sfx": "gong",
+   "sfx_gain": -9,
+   "timing": [
+    0.9,
+    1.7,
+    0.5
+   ]
+  },
+  "name": {
+   "tpl": "name_palace",
+   "sfx": "taiko",
+   "sfx_gain": -10,
+   "tint": {
+    "sat": 0.45,
+    "bright": -0.06
+   }
+  },
+  "hook": {
+   "tpl": "hook_drama"
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "sfx": "taiko"
+  },
+  "TWIST": {
+   "sfx": "gong",
+   "sfx_gain": -8
+  }
+ },
+ "cuts": {
+  "location_change": "ink"
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-SemiBold.ttf",
+  "ass_font": "Kanit SemiBold",
+  "color": "#FFF6E6",
+  "outline": "#2A0E06",
+  "kw_color": "#FFD76A"
+ },
+ "audio": {
+  "music": {
+   "mood": "palace",
+   "gain_db": -16
+  }
+ }
+}

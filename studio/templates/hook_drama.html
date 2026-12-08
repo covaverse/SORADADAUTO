@@ -1,0 +1,32 @@
+<!-- Opening hook caption at the top for the first seconds. Lines separated by | ; [word] is the key word.
+     Variants: palace / power / soft / comedy / horror. Theme: --acc, --f-hook.
+     data: hook, variant   size 1080x520 -->
+<style>
+.hd { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 24px; gap: 8px; }
+.hd .ln { font: 800 76px/1.32 var(--f-hook, 'Kanit'); color: #fff; text-align: center; padding: 2px 26px 10px; border-radius: 16px;
+  background: rgba(0,0,0,.62); box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  animation: k-pop .45s cubic-bezier(.3,1.5,.5,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.hd .ln .kw { color: var(--acc, #ffd400); }
+body.palace .hd .ln { font-family: 'Trirong'; font-weight: 900; background: linear-gradient(90deg, rgba(90,12,6,0), rgba(90,12,6,.88) 12%, rgba(90,12,6,.88) 88%, rgba(90,12,6,0));
+  border-radius: 0; color: #f8ecd4; padding: 4px 70px 12px; }
+body.palace .hd .ln .kw { color: #ffd76a; }
+body.comedy .hd .ln { font-family: 'Mali'; font-weight: 700; color: #2a1a08; background: #fffdf5; border: 7px solid var(--acc, #ff8a00); border-radius: 28px; }
+body.comedy .hd .ln:nth-child(2) { rotate: -2deg; background: #ffd84d; }
+body.power .hd .ln .kw { color: #fff; background: #c1121f; border-radius: 10px; padding: 0 12px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+body.comedy .hd .ln .kw { color: #e5361b; }
+body.horror .hd .ln { background: rgba(0,0,0,.75); color: #eee; text-shadow: 0 0 18px rgba(160,0,0,.9); }
+body.horror .hd .ln .kw { color: #ff3b3b; }
+body.soft .hd .ln { font-family: 'Kanit'; font-weight: 700; background: rgba(255,255,255,.9); color: #3b2a35; }
+body.soft .hd .ln .kw { color: #d6336c; }
+</style>
+<div class="hd" data-stagger="0.12" id="hd"></div>
+<script>
+(function () {
+  var raw = {{{hook_json}}};
+  var box = document.getElementById('hd');
+  raw.split('|').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 3).forEach(function (s) {
+    var d = document.createElement('div'); d.className = 'ln'; d.setAttribute('data-fit', '980'); d.setAttribute('data-fit-lines', '2');
+    d.textContent = s; d.innerHTML = d.innerHTML.replace(/\[([^\]]+)\]/g, '<em class="kw">$1</em>'); box.appendChild(d);
+  });
+})();
+</script>

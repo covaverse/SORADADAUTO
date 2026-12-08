@@ -1,0 +1,66 @@
+{
+ "id": "drama_comedy",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "ตลก/สัตว์พูดได้",
+ "desc": "สีสด สติกเกอร์เด้ง เสียงตลก เพลงพิซซิคาโต",
+ "variant": "comedy",
+ "theme": {
+  "acc": "#ff8a00",
+  "acc2": "#19a7ce"
+ },
+ "grade": {
+  "preset": "warm_pop",
+  "strength": 0.85,
+  "vignette": 0.15
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_comedy",
+   "sfx": "pop",
+   "sfx_gain": -8
+  },
+  "name": {
+   "tpl": "name_comedy",
+   "sfx": "pop",
+   "tint": {
+    "sat": 0.7,
+    "bright": -0.03
+   }
+  },
+  "hook": {
+   "tpl": "hook_drama"
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "sfx": "boing",
+   "sfx_gain": -10
+  },
+  "CONFLICT": {
+   "sfx": "pop",
+   "sfx_gain": -14
+  },
+  "TWIST": {
+   "sfx": "boom",
+   "shake": 0.3
+  },
+  "CLIFF": {
+   "sfx": "scratch",
+   "sfx_gain": -9
+  }
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-Bold.ttf",
+  "ass_font": "Kanit",
+  "weight": 700,
+  "kw_color": "#FFD400"
+ },
+ "audio": {
+  "music": {
+   "mood": "comedy",
+   "gain_db": -18
+  }
+ }
+}

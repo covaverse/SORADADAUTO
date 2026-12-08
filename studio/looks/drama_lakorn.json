@@ -1,0 +1,37 @@
+{
+ "id": "drama_lakorn",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "ละครหลังข่าวไทย",
+ "desc": "สีหรูอบอุ่น ฟอนต์ทอง แสงฟุ้ง เพลงเครื่องสาย",
+ "variant": "lakorn",
+ "theme": {
+  "acc": "#f6c453",
+  "acc2": "#b5651d",
+  "glow": "rgba(60,30,10,.62)"
+ },
+ "grade": {
+  "preset": "lakorn_glam",
+  "strength": 0.85,
+  "vignette": 0.25
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_soft",
+   "sfx": "riser",
+   "sfx_gain": -14
+  },
+  "name": {
+   "tpl": "name_modern"
+  }
+ },
+ "cuts": {
+  "location_change": "leak"
+ },
+ "audio": {
+  "music": {
+   "mood": "lakorn",
+   "gain_db": -17
+  }
+ }
+}

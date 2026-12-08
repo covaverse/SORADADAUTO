@@ -1,0 +1,151 @@
+{
+ "id": "drama_base",
+ "kind": "drama",
+ "label": "base",
+ "hidden": true,
+ "fps": 24,
+ "w": 1080,
+ "h": 1920,
+ "variant": "classic",
+ "theme": {
+  "acc": "#ffcc4d",
+  "acc2": "#ff7a1a"
+ },
+ "grade": {
+  "preset": "classic",
+  "strength": 1.0,
+  "match": 0.5,
+  "vignette": 0.0,
+  "grain": 0,
+  "sharpen": 0.3
+ },
+ "camera": {
+  "push": {
+   "ECU": 0.07,
+   "CU": 0.06,
+   "MCU": 0.06,
+   "OTS": 0.05,
+   "TWO": 0.04,
+   "WIDE": 0.04,
+   "default": 0.05
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "punch": 1.1,
+   "sfx": "impact",
+   "sfx_gain": -8
+  },
+  "CONFLICT": {
+   "punch": 1.05,
+   "sfx": "swoosh",
+   "sfx_gain": -14
+  },
+  "TWIST": {
+   "flash": true,
+   "punch": 1.12,
+   "shake": 0.35,
+   "sfx": "boom",
+   "sfx_gain": -7,
+   "music": "hit"
+  },
+  "CLIFF": {
+   "freeze": 1.8,
+   "zoom": 1.1,
+   "desat": 0.55,
+   "sfx": "stinger",
+   "sfx_gain": -8,
+   "music": "stop"
+  }
+ },
+ "cards": {
+  "hook": {
+   "tpl": "hook_drama",
+   "y": 260,
+   "w": 1080,
+   "h": 520,
+   "timing": [
+    0.45,
+    2.6,
+    0.35
+   ]
+  },
+  "title": {
+   "tpl": "title_soft",
+   "y": 330,
+   "w": 1080,
+   "h": 900,
+   "timing": [
+    0.8,
+    1.5,
+    0.45
+   ],
+   "hold_fps": 12,
+   "sfx": "whoosh",
+   "sfx_gain": -12
+  },
+  "name": {
+   "tpl": "name_modern",
+   "freeze": 1.35,
+   "y": 1010,
+   "w": 1080,
+   "h": 480,
+   "timing": [
+    0.45,
+    0.55,
+    0.3
+   ],
+   "sfx": "shutter",
+   "sfx_gain": -9,
+   "tint": {
+    "sat": 0.55,
+    "bright": -0.05
+   }
+  },
+  "end": {
+   "tpl": "end_card",
+   "dur": 3.2,
+   "timing": [
+    0.9,
+    1.9,
+    0.4
+   ],
+   "hold_fps": 12,
+   "sfx": "ting",
+   "sfx_gain": -10
+  }
+ },
+ "cuts": {
+  "default": "cut",
+  "location_change": "whip"
+ },
+ "subs": {
+  "font": "Kanit",
+  "file": "Kanit-SemiBold.ttf",
+  "ass_font": "Kanit SemiBold",
+  "weight": 600,
+  "size": 72,
+  "color": "#FFFFFF",
+  "outline": "#101010",
+  "outline_px": 7,
+  "shadow_px": 2,
+  "shadow": "#000000@120",
+  "kw_color": "#FFD400",
+  "kw_pop": true,
+  "max_px": 900,
+  "lines": 2,
+  "y": 1330
+ },
+ "audio": {
+  "music": {
+   "mood": "tension",
+   "gain_db": -17
+  },
+  "duck_db": -8,
+  "dialog_lufs": -18,
+  "target_lufs": -14
+ },
+ "encode": {
+  "max_mb": 44
+ }
+}

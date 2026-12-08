@@ -1,0 +1,48 @@
+{
+ "id": "drama_classic",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "คลาสสิก (เหมือนเดิม + การ์ด)",
+ "desc": "ตัดชนแบบเดิม เกรดสีปรับแสงให้เท่ากัน ซับใหม่ ไม่มีเพลง",
+ "variant": "classic",
+ "grade": {
+  "preset": "classic"
+ },
+ "audio": {
+  "music": {
+   "mood": null
+  }
+ },
+ "beats": {
+  "HOOK": {
+   "punch": 1.0,
+   "sfx": null
+  },
+  "CONFLICT": {
+   "punch": 1.0,
+   "sfx": null
+  },
+  "TWIST": {
+   "flash": false,
+   "punch": 1.0,
+   "shake": 0,
+   "sfx": null,
+   "music": null
+  },
+  "CLIFF": {
+   "freeze": 1.0,
+   "zoom": 1.04,
+   "desat": 0.2,
+   "sfx": null,
+   "music": null
+  }
+ },
+ "cards": {
+  "hook": null,
+  "title": null,
+  "name": null
+ },
+ "cuts": {
+  "location_change": "cut"
+ }
+}

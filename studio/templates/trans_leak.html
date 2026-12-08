@@ -1,0 +1,13 @@
+<!-- Warm light-leak wash across the cut (romance / lakorn / product). Theme: --leak1, --leak2.  size 1080x1920 -->
+<style>
+.tl { position: absolute; inset: 0; }
+.tl i { position: absolute; border-radius: 50%; filter: blur(60px); mix-blend-mode: normal;
+  animation: tl-sweep calc(var(--in) + var(--hold) + var(--out)) cubic-bezier(.4,0,.6,1) both; }
+@keyframes tl-sweep { 0% { opacity: 0; transform: translate(-500px, 200px) scale(.7); } 45% { opacity: .9; }
+  60% { opacity: .85; } 100% { opacity: 0; transform: translate(500px, -300px) scale(1.3); } }
+</style>
+<div class="tl">
+  <i style="left:100px;top:400px;width:1100px;height:1100px;background:radial-gradient(circle, var(--leak1, rgba(255,170,80,.95)), rgba(255,120,60,0) 70%)"></i>
+  <i style="left:-200px;top:800px;width:900px;height:900px;background:radial-gradient(circle, var(--leak2, rgba(255,90,140,.8)), rgba(255,90,140,0) 70%);animation-delay:.05s"></i>
+  <i style="left:400px;top:0;width:800px;height:800px;background:radial-gradient(circle, rgba(255,240,200,.95), rgba(255,240,200,0) 70%);animation-delay:.1s"></i>
+</div>

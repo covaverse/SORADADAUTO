@@ -1,0 +1,44 @@
+{
+ "id": "drama_cn_power",
+ "extends": "drama_base",
+ "kind": "drama",
+ "label": "จีนยุคใหม่ เอาคืน/ประธาน",
+ "desc": "คอนทราสต์จัด แดง-ทอง ไตเติ้ลกระแทก เสียงบูม",
+ "variant": "power",
+ "theme": {
+  "acc": "#c1121f",
+  "acc2": "#ff3b3b"
+ },
+ "grade": {
+  "preset": "cn_power",
+  "strength": 0.9,
+  "vignette": 0.3
+ },
+ "cards": {
+  "title": {
+   "tpl": "title_power",
+   "sfx": "impact",
+   "sfx_gain": -6
+  },
+  "name": {
+   "tpl": "name_modern"
+  }
+ },
+ "beats": {
+  "TWIST": {
+   "sfx": "boom"
+  },
+  "HOOK": {
+   "sfx": "impact"
+  }
+ },
+ "subs": {
+  "kw_color": "#FFD400"
+ },
+ "audio": {
+  "music": {
+   "mood": "power",
+   "gain_db": -16
+  }
+ }
+}

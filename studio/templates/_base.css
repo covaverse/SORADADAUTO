@@ -1,0 +1,42 @@
+/* Shared by every card. Timing comes from :root --in / --hold / --out (seconds) set by the renderer.
+   Theme colours and fonts come from the look as CSS variables. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; overflow: hidden; -webkit-font-smoothing: antialiased; }
+#stage { position: relative; width: var(--W); height: var(--H); overflow: hidden; }
+svg.defs { position: absolute; width: 0; height: 0; }
+em { font-style: normal; }
+
+/* outro helpers: add to anything that should leave at the end */
+.out-fade { animation: k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.out-up { animation: k-out-up var(--out) cubic-bezier(.5, 0, .75, 0) calc(var(--in) + var(--hold)) both; }
+.out-blur { animation: k-out-blur var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+
+@keyframes k-out-fade { to { opacity: 0; } }
+@keyframes k-out-up { to { opacity: 0; transform: translateY(-40px); } }
+@keyframes k-out-blur { to { opacity: 0; filter: blur(14px); transform: scale(1.06); } }
+@keyframes k-fade-in { from { opacity: 0; } }
+@keyframes k-rise { from { opacity: 0; transform: translateY(36px); } }
+@keyframes k-drop { from { opacity: 0; transform: translateY(-36px); } }
+@keyframes k-pop { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.1); } 80% { transform: scale(.97); } 100% { transform: scale(1); } }
+@keyframes k-wipe-r { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% 0 -20% 0); } }
+@keyframes k-wipe-l { from { clip-path: inset(-20% 0 -20% 100%); } to { clip-path: inset(-20% 0 -20% 0); } }
+@keyframes k-grow-x { from { transform: scaleX(0); } }
+@keyframes k-grow-y { from { transform: scaleY(0); } }
+@keyframes k-unblur { from { filter: blur(18px); opacity: 0; } }
+@keyframes k-slam { 0% { opacity: 0; transform: scale(2.2); filter: blur(10px); } 55% { opacity: 1; transform: scale(.96); filter: blur(0); } 75% { transform: scale(1.02); } 100% { transform: scale(1); } }
+@keyframes k-stamp { 0% { opacity: 0; transform: scale(2.6) rotate(-24deg); } 60% { opacity: 1; transform: scale(.92) rotate(-7deg); } 100% { opacity: 1; transform: scale(1) rotate(-8deg); } }
+@keyframes k-shine { from { background-position: 160% 0; } to { background-position: -60% 0; } }
+@keyframes k-twinkle { 0%, 100% { opacity: .15; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.15); } }
+@keyframes k-float { from { transform: translateY(0); } to { transform: translateY(-90px); } }
+@keyframes k-wobble { 0%, 100% { transform: rotate(var(--r0, -3deg)); } 50% { transform: rotate(calc(var(--r0, -3deg) + 2deg)); } }
+@keyframes k-flicker { 0%, 100% { opacity: 1; } 8% { opacity: .35; } 10% { opacity: 1; } 47% { opacity: .85; } 49% { opacity: .2; } 52% { opacity: 1; } }
+@keyframes k-jitter { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-3px, 1px); } 50% { transform: translate(2px, -2px); } 75% { transform: translate(-1px, 2px); } }
+
+/* gold metal text used by several looks */
+.gold { background: linear-gradient(180deg, #fffaf0 0%, #ffe7a3 22%, #e9b84f 48%, #b77a1c 62%, #f6d98a 82%, #8d5a12 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gold-shine { position: relative; }
+.gold-shine::after { content: attr(data-text); position: absolute; inset: 0; color: transparent;
+  background: linear-gradient(100deg, transparent 38%, rgba(255,255,255,.95) 48%, transparent 58%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text;
+  animation: k-shine 1.4s ease-in-out calc(var(--in) * .9) both; }

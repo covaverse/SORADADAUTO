@@ -1,0 +1,224 @@
+"""Motion-graphics cards (titles, name cards, stickers, end cards, transitions) drawn with HTML/CSS in a private
+headless browser (motion_worker.py) and turned into short transparent .mov clips for the final overlay.
+
+Only the moving parts are rendered: the intro frames, one frame for the hold (or a slow hold animation), and the
+outro frames. Every card is cached by its template, data, theme, size and timing, so re-renders are instant.
+The same worker also cuts Thai text into words (Intl.Segmenter) and measures text in the real fonts."""
+import hashlib, html, json, os, queue, re, shutil, subprocess, sys, threading, time
+
+from .. import APP_DIR, CACHE, FONTS
+from . import ff
+
+TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
+CARD_CACHE = os.path.join(CACHE, "cards")
+FPS = 24
+
+# CSS family name -> [(file, weight)]
+FONT_FILES = {
+    "Kanit": [("Kanit-Medium.ttf", 500), ("Kanit-SemiBold.ttf", 600), ("Kanit-Bold.ttf", 700),
+              ("Kanit-ExtraBold.ttf", 800), ("Kanit-Black.ttf", 900)],
+    "Prompt": [("Prompt-Medium.ttf", 500), ("Prompt-Bold.ttf", 700), ("Prompt-Black.ttf", 900)],
+    "Mitr": [("Mitr-Bold.ttf", 700)],
+    "Itim": [("Itim-Regular.ttf", 400)],
+    "Mali": [("Mali-Bold.ttf", 700)],
+    "Sriracha": [("Sriracha-Regular.ttf", 400)],
+    "Pattaya": [("Pattaya-Regular.ttf", 400)],
+    "Trirong": [("Trirong-Bold.ttf", 700), ("Trirong-Black.ttf", 900)],
+    "Taviraj": [("Taviraj-Bold.ttf", 700)],
+    "Charmonman": [("Charmonman-Bold.ttf", 700)],
+    "Srisakdi": [("Srisakdi-Bold.ttf", 700)],
+    "Chakra Petch": [("ChakraPetch-Bold.ttf", 700)],
+    "Bai Jamjuree": [("BaiJamjuree-Bold.ttf", 700)],
+    "Ma Shan Zheng": [("MaShanZheng-Regular.ttf", 400)],
+    "Zhi Mang Xing": [("ZhiMangXing-Regular.ttf", 400)],
+}
+
+
+def file_url(p):
+    return "file:///" + os.path.abspath(p).replace("\\", "/")
+
+
+def fonts_css():
+    """cache/fonts.css with an @font-face for every font in fonts/ (absolute file URLs)."""
+    path = os.path.join(CACHE, "fonts.css")
+    rules = []
+    for fam, files in FONT_FILES.items():
+        for f, w in files:
+            p = os.path.join(FONTS, f)
+            if os.path.exists(p):
+                rules.append(f"@font-face{{font-family:'{fam}';font-weight:{w};font-style:normal;"
+                             f"src:url('{file_url(p)}') format('truetype');font-display:block}}")
+    css = "\n".join(rules)
+    os.makedirs(CACHE, exist_ok=True)
+    if not os.path.exists(path) or open(path, encoding="utf-8").read() != css:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(css)
+    return path
+
+
+# ---------- worker process ----------
+class Worker:
+    def __init__(self):
+        self.p = None
+        self.lock = threading.Lock()
+        self.q = None
+
+    def _start(self):
+        py = sys.executable
+        code = (f"import sys; sys.path.insert(0, {APP_DIR!r}); "
+                "from studio.editkit import motion_worker as m; m.main()")
+        self.p = subprocess.Popen([py, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, creationflags=ff.FLAGS, text=True, encoding="utf-8",
+                                  bufsize=1)
+        self.q = queue.Queue()
+        threading.Thread(target=self._read, args=(self.p, self.q), daemon=True).start()
+
+    @staticmethod
+    def _read(p, q):
+        for line in p.stdout:
+            q.put(line)
+        q.put(None)
+
+    def call(self, req, timeout=40):
+        with self.lock:
+            for attempt in range(2):
+                if not self.p or self.p.poll() is not None:
+                    self._start()
+                try:
+                    self.p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+                    self.p.stdin.flush()
+                    line = self.q.get(timeout=timeout)
+                    if line is None:
+                        raise RuntimeError("motion worker exited")
+                    res = json.loads(line)
+                    if not res.get("ok"):
+                        raise RuntimeError(res.get("error") or "motion worker error")
+                    return res
+                except (queue.Empty, OSError, RuntimeError, ValueError) as e:
+                    self.stop()
+                    if attempt == 1:
+                        raise RuntimeError(f"motion worker: {e}")
+
+    def stop(self):
+        if self.p:
+            try:
+                self.p.kill()
+            except Exception:
+                pass
+        self.p = None
+
+
+W = Worker()
+
+
+def segment(texts):
+    """[[(word, is_word), ...] per text] cut by Intl.Segmenter('th')."""
+    return [[(s, bool(w)) for s, w in segs] for segs in W.call({"op": "segment", "texts": list(texts)})["segments"]]
+
+
+def measure(items):
+    """Widths (px) of [{'text','font'}] in the real fonts."""
+    return W.call({"op": "measure", "fonts": file_url(fonts_css()), "items": items})["widths"]
+
+
+# ---------- cards ----------
+def _subst(body, data):
+    def rep(m):
+        raw, key = m.group(1) == "{", m.group(2).strip()
+        v = data.get(key, "")
+        if isinstance(v, (list, dict)):
+            v = json.dumps(v, ensure_ascii=False)
+        return str(v) if raw else html.escape(str(v))
+    return re.sub(r"\{\{(\{?)\s*([\w.]+)\s*\}?\}\}", rep, body)
+
+
+def card_html(tpl, data, theme, w, h, timing):
+    body = open(os.path.join(TEMPLATES, tpl + ".html"), encoding="utf-8").read()
+    vars_ = ";".join(f"--{k}:{v}" for k, v in (theme or {}).items())
+    intro, hold, outro = timing
+    return (f'<!doctype html><html><head><meta charset="utf-8">'
+            f'<link rel="stylesheet" href="{file_url(fonts_css())}">'
+            f'<link rel="stylesheet" href="{file_url(os.path.join(TEMPLATES, "_base.css"))}">'
+            f'<script src="{file_url(os.path.join(TEMPLATES, "_base.js"))}"></script>'
+            f'<style>:root{{--in:{intro}s;--hold:{hold}s;--out:{outro}s;--W:{w}px;--H:{h}px;{vars_}}}'
+            f'html,body{{width:{w}px;height:{h}px}}</style></head>'
+            f'<body class="{html.escape(str(data.get("variant", "")))}"><div id="stage">{_subst(body, data)}</div>'
+            f'</body></html>')
+
+
+def card_key(tpl, data, theme, w, h, timing, hold_fps):
+    parts = [open(os.path.join(TEMPLATES, tpl + ".html"), encoding="utf-8").read(),
+             open(os.path.join(TEMPLATES, "_base.css"), encoding="utf-8").read(),
+             open(os.path.join(TEMPLATES, "_base.js"), encoding="utf-8").read(),
+             json.dumps([data, theme, w, h, timing, hold_fps], ensure_ascii=False, sort_keys=True), "v3"]
+    return hashlib.sha1("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def render_card(tpl, data=None, theme=None, size=(1080, 1920), timing=(0.6, 1.2, 0.4), hold_fps=0, log=None):
+    """A transparent .mov (qtrle, 24 fps) of a template: intro, hold, outro. Returns (path, duration)."""
+    data, theme = dict(data or {}), dict(theme or {})
+    w, h = int(size[0]), int(size[1])
+    intro, hold, outro = (float(x) for x in timing)
+    key = card_key(tpl, data, theme, w, h, (intro, hold, outro), hold_fps)
+    out = os.path.join(CARD_CACHE, f"{tpl}_{key}.mov")
+    dur = intro + hold + outro
+    if os.path.exists(out):
+        return out, dur
+    work = os.path.join(CARD_CACHE, f"_{key}")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, exist_ok=True)
+    page = os.path.join(work, "card.html")
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(card_html(tpl, data, theme, w, h, (intro, hold, outro)))
+    n_in, n_out = int(round(intro * FPS)), int(round(outro * FPS))
+    times, durs = [], []
+    for i in range(n_in):
+        times.append(i / FPS)
+        durs.append(1 / FPS)
+    if hold > 0:
+        if hold_fps:
+            n_hold = max(1, int(round(hold * hold_fps)))
+            for i in range(n_hold):
+                times.append(intro + i / hold_fps)
+                durs.append(hold / n_hold)
+        else:
+            times.append(intro + min(0.02, hold / 2))
+            durs.append(hold)
+    for i in range(n_out + 1):
+        times.append(intro + hold + i / FPS)
+        durs.append(1 / FPS)
+    t0 = time.time()
+    files = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "times": times, "out": work},
+                   timeout=60 + len(times))["files"]
+    lst = os.path.join(work, "list.ffconcat")
+    with open(lst, "w", encoding="utf-8") as fh:
+        fh.write("ffconcat version 1.0\n")
+        for f, d in zip(files, durs):
+            fh.write(f"file '{os.path.basename(f)}'\nduration {d:.6f}\n")
+        fh.write(f"file '{os.path.basename(files[-1])}'\n")
+    tmp = out + ".tmp.mov"
+    ff.run(["-f", "concat", "-safe", "0", "-i", lst, "-vf", f"fps={FPS}", "-frames:v", str(int(round(dur * FPS))),
+            "-c:v", "qtrle", "-pix_fmt", "argb", tmp], cwd=work)
+    os.replace(tmp, out)
+    shutil.rmtree(work, ignore_errors=True)
+    if log:
+        log(f"การ์ด {tpl} {time.time() - t0:.1f}s")
+    return out, dur
+
+
+def still(tpl, data=None, theme=None, size=(1080, 1920), t=1.0, out=None, timing=(0.6, 1.2, 0.4)):
+    """One PNG of a template at time t (previews and covers)."""
+    data, theme = dict(data or {}), dict(theme or {})
+    w, h = int(size[0]), int(size[1])
+    key = card_key(tpl, data, theme, w, h, tuple(timing), f"still{t}")
+    work = os.path.join(CARD_CACHE, f"_s{key}")
+    os.makedirs(work, exist_ok=True)
+    page = os.path.join(work, "card.html")
+    with open(page, "w", encoding="utf-8") as fh:
+        fh.write(card_html(tpl, data, theme, w, h, timing))
+    f = W.call({"op": "render", "url": file_url(page), "w": w, "h": h, "times": [t], "out": work})["files"][0]
+    if out:
+        shutil.copyfile(f, out)
+        shutil.rmtree(work, ignore_errors=True)
+        return out
+    return f

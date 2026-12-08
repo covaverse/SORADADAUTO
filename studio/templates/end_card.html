@@ -1,0 +1,42 @@
+<!-- End card over the darkened freeze of the last frame: "to be continued", series title, next episode, follow
+     pill. Variants: palace / power / soft / comedy / horror (body class). Theme: --acc, --f-title.
+     data: next (ติดตามตอนต่อไป), series, ep_next (ตอนที่ 2), follow (กดติดตามเพจ), cn, variant   size 1080x1920 -->
+<style>
+.ec { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 260px; }
+.ec .veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.25), rgba(0,0,0,.62) 40%, rgba(0,0,0,.7) 60%, rgba(0,0,0,.35));
+  animation: k-fade-in .5s ease-out both; }
+.ec .cn { position: relative; font: 400 64px 'Ma Shan Zheng'; color: #e9c46a; letter-spacing: 14px; display: none; margin-bottom: 8px;
+  animation: k-unblur .6s ease-out .1s both; }
+.ec .next { position: relative; font: 800 104px/1.3 var(--f-title, 'Kanit'); color: #fff; white-space: nowrap;
+  text-shadow: 0 6px 24px rgba(0,0,0,.8); animation: k-slam .6s cubic-bezier(.2,.9,.3,1) .15s both; }
+.ec .series { position: relative; margin-top: 20px; font: 700 64px/1.3 'Kanit'; color: var(--acc, #ffcc4d);
+  text-shadow: 0 4px 16px rgba(0,0,0,.8); animation: k-rise .5s ease-out .45s both; }
+.ec .epn { position: relative; margin-top: 18px; font: 600 48px 'Kanit'; color: #fff; padding: 6px 30px 10px; border: 3px solid rgba(255,255,255,.85);
+  border-radius: 999px; animation: k-rise .5s ease-out .6s both; }
+.ec .follow { position: relative; margin-top: 60px; font: 700 50px 'Kanit'; color: #111; background: var(--acc, #ffcc4d);
+  padding: 14px 48px 18px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  animation: k-pop .5s cubic-bezier(.3,1.6,.5,1) .85s both, ec-pulse 1.2s ease-in-out 1.4s infinite; }
+@keyframes ec-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+body.palace .ec .cn { display: block; }
+body.palace .ec .next { font-family: 'Charmonman'; font-weight: 700; color: transparent;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffe7a3 22%, #e9b84f 48%, #b77a1c 62%, #f6d98a 82%, #8d5a12 100%);
+  -webkit-background-clip: text; background-clip: text; text-shadow: none; filter: drop-shadow(0 5px 0 #4a140a) drop-shadow(0 12px 24px rgba(0,0,0,.8)); }
+body.palace .ec .series { color: #f8ecd4; font-family: 'Trirong'; }
+body.palace .ec .follow { background: #a61b12; color: #fbe9d6; }
+body.comedy .ec .next { font-family: 'Mali'; font-weight: 700; color: #2a1a08; background: #ffd84d; padding: 6px 40px 14px;
+  border-radius: 34px; border: 9px solid #fff; text-shadow: none; box-shadow: 0 10px 0 rgba(0,0,0,.25); rotate: -3deg; }
+body.comedy .ec .series { font-family: 'Itim'; font-weight: 400; color: #fff; }
+body.horror .ec .next { color: #e8dede; text-shadow: 4px 0 0 rgba(220,0,30,.75), -4px 0 0 rgba(0,200,255,.35), 0 0 40px rgba(150,0,0,.9);
+  animation: k-flicker 1s steps(1) both; }
+body.horror .ec .series { color: #ff5a5a; }
+body.horror .ec .follow { background: #7a0000; color: #fff; }
+body.soft .ec .next { font-family: 'Trirong'; font-weight: 700; text-shadow: 0 0 30px var(--acc, rgba(255,214,231,.7)), 0 8px 26px rgba(0,0,0,.7); }
+</style>
+<div class="ec">
+  <div class="veil"></div>
+  <div class="cn">{{cn}}</div>
+  <div class="next" data-fit="980">{{next}}</div>
+  <div class="series" data-fit="960">{{series}}</div>
+  <div class="epn">{{ep_next}}</div>
+  <div class="follow">{{follow}}</div>
+</div>

@@ -1,0 +1,27 @@
+<!-- Comedy / talking-animal title: each word pops in as its own colourful sticker, the episode line on a ribbon,
+     stars burst. data: series, ep, name   size 1080x900 -->
+<style>
+.tc { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; }
+.tc .words { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 18px; max-width: 980px; }
+.tc .words .w { display: inline-block; white-space: nowrap; font: 700 112px/1.32 'Mali'; color: #2a1a08; padding: 0 30px 8px; border-radius: 30px;
+  border: 9px solid #fff; box-shadow: 0 10px 0 rgba(0,0,0,.22), 0 18px 34px rgba(0,0,0,.35);
+  animation: k-pop .5s cubic-bezier(.3,1.6,.5,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tc .words .w:nth-child(4n+1) { background: #ffd84d; rotate: -3deg; }
+.tc .words .w:nth-child(4n+2) { background: #7ee0ff; rotate: 2deg; }
+.tc .words .w:nth-child(4n+3) { background: #ff9ecb; rotate: -2deg; }
+.tc .words .w:nth-child(4n+4) { background: #a6f08a; rotate: 3deg; }
+.tc .rib { position: relative; font: 400 54px/1.3 'Itim'; color: #fff; background: #ff6b3d; padding: 10px 46px 14px;
+  border-radius: 999px; box-shadow: 0 8px 0 rgba(0,0,0,.2);
+  animation: k-rise .45s cubic-bezier(.3,1.4,.5,1) .5s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tc .star { position: absolute; width: 60px; height: 60px; background: #ffe55c;
+  clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  animation: k-pop .4s cubic-bezier(.3,1.6,.5,1) .55s both, k-twinkle 1.3s ease-in-out infinite, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+</style>
+<div class="tc">
+  <div class="words" data-words data-words-max="8" data-words-fit="940" data-stagger="0.09">{{series}}</div>
+  <div class="rib" data-fit="900">{{ep}} · {{name}}</div>
+  <i class="star" style="left:70px;top:150px"></i>
+  <i class="star" style="left:950px;top:210px;width:44px;height:44px;background:#7ee0ff"></i>
+  <i class="star" style="left:110px;top:690px;width:38px;height:38px;background:#ff9ecb"></i>
+  <i class="star" style="left:930px;top:640px"></i>
+</div>

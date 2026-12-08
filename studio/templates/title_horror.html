@@ -1,0 +1,22 @@
+<!-- Horror title: darkness closes in, the title flickers on in blood red with a split-colour glitch.
+     data: series, ep, name, kicker   size 1080x900 -->
+<svg class="defs"><filter color-interpolation-filters="sRGB" id="scratch"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.6" numOctaves="2" seed="4" result="n"/>
+  <feDisplacementMap in="SourceGraphic" in2="n" scale="10"/></filter></svg>
+<style>
+.th { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.th .dark { position: absolute; inset: 60px -60px; background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.85), rgba(0,0,0,.55) 45%, rgba(0,0,0,0) 72%);
+  animation: k-fade-in .5s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.th .kicker { position: relative; font: 600 40px 'Kanit'; color: #b9a6a6; letter-spacing: 16px; margin-bottom: 14px;
+  animation: k-fade-in .4s .35s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.th .main { position: relative; font: 900 146px/1.25 'Kanit'; color: #e8dede; white-space: nowrap; filter: url(#scratch);
+  text-shadow: 4px 0 0 rgba(220,0,30,.75), -4px 0 0 rgba(0,200,255,.35), 0 0 40px rgba(150,0,0,.9);
+  animation: k-flicker .9s steps(1) both, k-jitter .18s steps(2) infinite, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.th .sub { position: relative; margin-top: 18px; font: 600 50px 'Kanit'; color: #ff5a5a; text-shadow: 0 0 20px rgba(160,0,0,.9);
+  animation: k-fade-in .5s .6s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+</style>
+<div class="th">
+  <div class="dark"></div>
+  <div class="kicker">{{kicker}}</div>
+  <div class="main" data-fit="1000">{{series}}</div>
+  <div class="sub" data-fit="960">{{ep}} · {{name}}</div>
+</div>

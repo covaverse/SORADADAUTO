@@ -1,0 +1,28 @@
+<!-- Modern Chinese power drama (rebirth / CEO / war god / real-vs-fake heiress): red slashes cut across, the
+     title slams in as gold metal with a light sweep, the episode line under a red bar.
+     Theme: --acc (red), --f-title.  data: series, ep, name, kicker   size 1080x900 -->
+<style>
+.tp { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tp .slash { position: absolute; left: -100px; width: 1300px; height: 150px; transform: rotate(-8deg);
+  background: linear-gradient(90deg, rgba(120,0,0,0), var(--acc, #c1121f) 20%, #ff3b3b 50%, var(--acc, #c1121f) 80%, rgba(120,0,0,0));
+  box-shadow: 0 0 40px rgba(255,40,40,.45);
+  animation: k-wipe-r .3s cubic-bezier(.7,0,.3,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tp .s1 { top: 300px; } .tp .s2 { top: 470px; height: 14px; animation-delay: .08s, calc(var(--in) + var(--hold)); }
+.tp .dark { position: absolute; inset: 120px -40px; background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,.7), rgba(0,0,0,.4) 45%, rgba(0,0,0,0) 70%);
+  animation: k-fade-in .25s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tp .kicker { position: relative; font: 600 46px 'Kanit'; color: #ffe8a3; letter-spacing: 10px; margin-bottom: 6px;
+  animation: k-drop .4s ease-out .3s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tp .main { position: relative; animation: k-slam .55s cubic-bezier(.2,.9,.3,1) .12s both, k-out-blur var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.tp .main span { display: inline-block; font: 900 150px/1.2 var(--f-title, 'Kanit'); white-space: nowrap; padding: 0 20px;
+  filter: drop-shadow(0 6px 0 #3a0000) drop-shadow(0 0 26px rgba(255,190,60,.45)) drop-shadow(0 18px 30px rgba(0,0,0,.7)); }
+.tp .sub { position: relative; margin-top: 16px; font: 700 52px 'Kanit'; color: #fff; padding: 8px 34px 12px;
+  background: linear-gradient(90deg, rgba(193,18,31,0), rgba(193,18,31,.9) 15%, rgba(193,18,31,.9) 85%, rgba(193,18,31,0));
+  animation: k-wipe-r .45s ease-out .5s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+</style>
+<div class="tp">
+  <div class="dark"></div>
+  <div class="slash s1"></div><div class="slash s2"></div>
+  <div class="kicker">{{kicker}}</div>
+  <div class="main"><span class="gold gold-shine" data-fit="1000" data-text="{{series}}">{{series}}</span></div>
+  <div class="sub" data-fit="980">{{ep}} · {{name}}</div>
+</div>

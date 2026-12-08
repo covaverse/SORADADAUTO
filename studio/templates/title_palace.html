@@ -1,0 +1,52 @@
+<!-- Ancient-China title: ink wash spreads, gold calligraphy is brushed in left to right, a red seal stamps down,
+     gold dust drifts. data: series, ep (ตอนที่ 1), name (episode title), cn (第一集), seal (壹)  size 1080x900 -->
+<svg class="defs"><filter color-interpolation-filters="sRGB" id="rough" x="-20%" y="-20%" width="140%" height="140%">
+  <feTurbulence type="fractalNoise" baseFrequency="0.011" numOctaves="4" seed="7" result="n"/>
+  <feDisplacementMap in="SourceGraphic" in2="n" scale="80" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter color-interpolation-filters="sRGB" id="paper"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="g"/>
+  <feColorMatrix in="g" type="saturate" values="0" result="g2"/>
+  <feComposite in="SourceGraphic" in2="g2" operator="arithmetic" k1="0" k2="1" k3="-0.18" k4="0"/></filter></svg>
+<style>
+.pt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.pt .ink { position: absolute; left: 50%; top: 50%; width: 1500px; height: 760px; margin: -380px 0 0 -750px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(14,9,6,.86) 0%, rgba(14,9,6,.74) 34%, rgba(14,9,6,.32) 56%, rgba(14,9,6,0) 70%);
+  filter: url(#rough);
+  animation: pt-ink calc(var(--in) * 1.3) cubic-bezier(.15,.75,.25,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+@keyframes pt-ink { from { transform: scale(.15, .3); opacity: 0; } 40% { opacity: 1; } to { transform: none; opacity: 1; } }
+.pt .cn { font: 400 70px 'Ma Shan Zheng'; letter-spacing: 18px; color: #e9c46a; text-shadow: 0 2px 0 #3b1408, 0 0 18px rgba(233,196,106,.35);
+  margin-bottom: 4px; animation: k-unblur .5s ease-out .1s both, k-out-blur var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.pt .rule { position: relative; width: 760px; height: 2px; background: linear-gradient(90deg, transparent, #e9c46a 18%, #fff1c1 50%, #e9c46a 82%, transparent);
+  animation: k-grow-x .7s cubic-bezier(.2,.8,.2,1) .15s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.pt .rule::before, .pt .rule::after { content: ''; position: absolute; top: -7px; width: 12px; height: 12px; background: #f3d27a; transform: rotate(45deg); }
+.pt .rule::before { left: 90px; } .pt .rule::after { right: 90px; }
+.pt .main { position: relative; margin: 26px 0 18px; padding: 0 30px;
+  animation: k-wipe-r .75s cubic-bezier(.3,.6,.2,1) .2s both, k-out-blur var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.pt .main span { display: inline-block; font: 700 132px/1.25 'Charmonman'; white-space: nowrap;
+  filter: drop-shadow(0 5px 0 #4a140a) drop-shadow(0 14px 30px rgba(0,0,0,.7)); }
+.pt .sub { font: 700 50px 'Trirong'; color: #f8ecd4; letter-spacing: 2px; margin-top: 22px;
+  text-shadow: 0 3px 10px rgba(0,0,0,.85);
+  animation: k-rise .5s ease-out .55s both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.pt .sub b { color: #e9c46a; font-weight: 900; }
+.pt .seal { position: absolute; right: 70px; top: 120px; width: 132px; height: 168px; border-radius: 16px;
+  background: #a61b12; box-shadow: inset 0 0 0 7px #a61b12, inset 0 0 0 10px #f0c9a8, 0 8px 22px rgba(0,0,0,.5);
+  display: flex; align-items: center; justify-content: center; filter: url(#paper);
+  animation: k-stamp .42s cubic-bezier(.3,1.4,.5,1) calc(var(--in) * .78) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.pt .seal b { font: 400 62px/1.0 'Ma Shan Zheng'; color: #fbe9d6; writing-mode: vertical-rl; letter-spacing: 4px; }
+.pt .dust i { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #ffe39a; box-shadow: 0 0 10px #ffcf5a;
+  animation: k-float 3.2s linear infinite, k-twinkle 1.1s ease-in-out infinite; }
+</style>
+<div class="pt">
+  <div class="ink"></div>
+  <div class="cn">{{cn}}</div>
+  <div class="rule"></div>
+  <div class="main"><span class="gold gold-shine" data-fit="960" data-text="{{series}}">{{series}}</span></div>
+  <div class="rule"></div>
+  <div class="sub" data-fit="940"><b>{{ep}}</b> · {{name}}</div>
+  <div class="seal"><b>{{seal}}</b></div>
+  <div class="dust out-fade">
+    <i style="left:120px;top:640px;animation-delay:-.4s,-.2s"></i><i style="left:220px;top:700px;animation-delay:-1.4s,-.7s"></i>
+    <i style="left:330px;top:610px;animation-delay:-2.1s,-.3s"></i><i style="left:540px;top:720px;animation-delay:-.9s,-.9s"></i>
+    <i style="left:700px;top:660px;animation-delay:-2.6s,-.5s"></i><i style="left:820px;top:700px;animation-delay:-1.8s,-.1s"></i>
+    <i style="left:930px;top:620px;animation-delay:-.2s,-.6s"></i><i style="left:460px;top:600px;animation-delay:-3s,-.4s"></i>
+  </div>
+</div>

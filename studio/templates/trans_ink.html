@@ -1,0 +1,18 @@
+<!-- Ink-wash transition over the cut: ink blooms from several points until the frame is covered (the cut happens
+     under full cover at --in), then clears. Theme: --ink.  size 1080x1920, timing (in, 0.04, out) -->
+<svg class="defs"><filter color-interpolation-filters="sRGB" id="inkf" x="-30%" y="-30%" width="160%" height="160%">
+  <feTurbulence type="fractalNoise" baseFrequency="0.008" numOctaves="4" seed="21" result="n"/>
+  <feDisplacementMap in="SourceGraphic" in2="n" scale="160" xChannelSelector="R" yChannelSelector="B"/></filter></svg>
+<style>
+.ti { position: absolute; inset: 0; filter: url(#inkf); }
+.ti i { position: absolute; border-radius: 50%; background: radial-gradient(circle, var(--ink, #0d0906) 0%, var(--ink, #0d0906) 58%, rgba(13,9,6,0) 72%);
+  animation: ti-in var(--in) cubic-bezier(.4,0,.6,1) both, ti-out var(--out) cubic-bezier(.4,0,.2,1) calc(var(--in) + var(--hold)) both; }
+@keyframes ti-in { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes ti-out { to { transform: scale(1.4); opacity: 0; } }
+</style>
+<div class="ti">
+  <i style="left:-500px;top:-300px;width:1500px;height:1500px"></i>
+  <i style="left:200px;top:500px;width:1500px;height:1500px;animation-delay:.03s,calc(var(--in) + var(--hold))"></i>
+  <i style="left:-600px;top:900px;width:1600px;height:1600px;animation-delay:.06s,calc(var(--in) + var(--hold) + .04s)"></i>
+  <i style="left:300px;top:-500px;width:1300px;height:1300px;animation-delay:.05s,calc(var(--in) + var(--hold) + .02s)"></i>
+</div>

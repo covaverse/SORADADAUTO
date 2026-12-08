@@ -1,0 +1,20 @@
+<!-- Small episode badge for the opening seconds (top-left, inside the safe zone).
+     Variants: palace (red seal with 第一集) / others (pill EP.1). data: ep_short (EP.1), cn, series   size 420x200 -->
+<style>
+.eb { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 16px;
+  animation: k-pop .45s cubic-bezier(.3,1.5,.5,1) both, k-out-fade var(--out) ease-in calc(var(--in) + var(--hold)) both; }
+.eb .pill { font: 800 44px/1 'Kanit'; color: #111; background: var(--acc, #ffcc4d); padding: 12px 22px 14px; border-radius: 14px;
+  box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+.eb .s { font: 600 30px/1.2 'Kanit'; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.9); max-width: 260px; }
+.eb .seal { display: none; width: 78px; height: 132px; border-radius: 12px; background: #a61b12;
+  box-shadow: inset 0 0 0 5px #a61b12, inset 0 0 0 7px #f0c9a8, 0 6px 16px rgba(0,0,0,.5);
+  align-items: center; justify-content: center; }
+.eb .seal b { font: 400 34px/1.05 'Ma Shan Zheng'; color: #fbe9d6; writing-mode: vertical-rl; letter-spacing: 2px; }
+body.palace .eb .pill { display: none; } body.palace .eb .seal { display: flex; }
+body.palace .eb .s { font-family: 'Trirong'; font-weight: 700; color: #f8ecd4; }
+</style>
+<div class="eb">
+  <div class="pill">{{ep_short}}</div>
+  <div class="seal"><b>{{cn}}</b></div>
+  <div class="s" data-fit="260" data-fit-lines="2">{{series}}</div>
+</div>

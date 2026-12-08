@@ -1,0 +1,335 @@
+"""Edit plan: episode.json + shot analysis + a look -> edit/cutlist.json, the list render.py draws.
+
+The cutlist is plain JSON so it can be read and changed by hand. A cutlist saved with "locked": true is drawn as it
+is and never planned again. Times in a shot are seconds in its source clip; "t0" is where the shot starts on the
+output timeline. Every length is a whole number of frames (24 fps) so sound and picture cannot drift."""
+import json, os, re, statistics
+
+from .. import looks as L
+from . import analyze, grade, motion, textkit
+
+VERSION = 1
+FPS = 24
+FROM = re.compile(r"^(.+?)_from(\d+(?:\.\d+)?)\.mp4$")
+
+# natural size of each template (w, h)
+SIZES = {"hook_drama": (1080, 520), "name_modern": (1080, 480), "name_palace": (1080, 520),
+         "name_comedy": (1080, 520), "end_card": (1080, 1920), "trans_ink": (1080, 1920),
+         "trans_leak": (1080, 1920), "ep_badge": (420, 200)}
+KICKER = {"power": "ซีรีส์จีน", "kdrama": "K-DRAMA", "lakorn": "ละครไทย", "mystery": "คดีปริศนา",
+          "horror": "เรื่องหลอน", "classic": "ซีรีส์"}
+CN_DIGIT = "零一二三四五六七八九"
+
+
+def frames(sec):
+    return int(round(float(sec) * FPS))
+
+
+def cn_num(n):
+    n = int(n)
+    if n < 10:
+        return CN_DIGIT[n]
+    t, u = divmod(n, 10)
+    return ("" if t == 1 else CN_DIGIT[t]) + "十" + (CN_DIGIT[u] if u else "")
+
+
+def series_title(ep):
+    try:
+        import drama
+        t = drama.load_series(ep.get("series")).get("title")
+        if t:
+            return t
+    except Exception:
+        pass
+    m = re.search(r'ซีรีส์\s*"([^"]+)"', ep.get("premise") or "")
+    return m.group(1) if m else (ep.get("title") or "")
+
+
+def short_role(role, n=34):
+    """The first clauses of a role line, cut at a space, at most ~n characters."""
+    role = (role or "").strip()
+    if len(role) <= n:
+        return role
+    cut = role.rfind(" ", 0, n + 1)
+    return role[:cut if cut > 8 else n].strip()
+
+
+def hook_words(hook):
+    return [w.strip() for w in re.findall(r"\[([^\]]+)\]", hook or "") if w.strip()]
+
+
+def source_shots(job_dir, ep):
+    """Shots with the untrimmed clip (a 'name_from1.87.mp4' copy maps back to 'name.mp4' + head 1.87) and the manual
+    trims from ep['cut'] (head_trim / end by shot number), which win over the analysis."""
+    cut = ep.get("cut") or {}
+    out = []
+    for s in ep["shots"]:
+        s = dict(s)
+        m = FROM.match(s.get("clip") or "")
+        if m and os.path.exists(os.path.join(job_dir, "clips", m.group(1) + ".mp4")):
+            s["clip"] = m.group(1) + ".mp4"
+            s["head_manual"] = float(m.group(2))
+        n = str(s.get("n"))
+        if n in (cut.get("head_trim") or {}):
+            s["head_manual"] = float(cut["head_trim"][n])
+        if n in (cut.get("end") or {}):
+            s["end_manual"] = float(cut["end"][n])
+        out.append(s)
+    return out
+
+
+def _card(lk, kind):
+    c = (lk.get("cards") or {}).get(kind)
+    return dict(c) if c else None
+
+
+def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
+    ep = json.load(open(os.path.join(job_dir, "episode.json"), encoding="utf-8"))
+    lk = L.load(look_id)
+    shots = source_shots(job_dir, ep)
+    an = analyze.analyze_episode(job_dir, dict(ep, shots=shots), log=log, force=force_analysis)
+    n_ep = int(ep.get("n") or 1)
+    stitle = series_title(ep)
+    variant = lk.get("variant", "classic")
+    theme = dict(lk.get("theme") or {})
+    beats = lk.get("beats") or {}
+    gr = lk.get("grade") or {}
+    push = (lk.get("camera") or {}).get("push") or {}
+    au = lk.get("audio") or {}
+    lumas = [a["luma"] for a in an if a.get("luma")]
+    ref_luma = statistics.median(lumas) if lumas else None
+    last = len(shots) - 1
+
+    # ---- shots: trims, camera, sound level ----
+    out = []
+    for k, (s, a) in enumerate(zip(shots, an)):
+        beat = (s.get("beat") or "").upper()
+        if k == 0 and beat != "HOOK":
+            beat = beat or "HOOK"
+        head = s.get("head_manual", a.get("head") or 0.0)
+        tail = s.get("end_manual", a.get("tail") or a["dur"])
+        src_in = frames(head) / FPS
+        n_src = max(FPS, min(frames(a["dur"]) - frames(head), frames(tail - src_in)))
+        b = dict(beats.get(beat) or {})
+        if k == last and "CLIFF" in beats and beat != "CLIFF":
+            b = dict(beats["CLIFF"])  # the last shot always ends on the cliffhanger freeze
+            beat = beat or "CLIFF"
+        face = a.get("face") or {}
+        cam = (s.get("cam") or "").upper()
+        sh = {"i": k, "n": s.get("n"), "clip": s["clip"], "who": s.get("who"), "beat": beat, "cam": cam,
+              "loc": s.get("loc"), "line": s.get("line", ""), "in": round(src_in, 4), "n_src": n_src,
+              "nh": 0, "nt": 0, "push": float(push.get(cam, push.get("default", 0.05))),
+              "pull": cam == "WIDE" and k % 2 == 1,
+              "focus": [face.get("cx", 0.5), min(0.6, max(0.3, face.get("cy", 0.42 if cam != "WIDE" else 0.5)))],
+              "punch": float(b.get("punch") or 0), "shake": float(b.get("shake") or 0), "flash": bool(b.get("flash")),
+              "stops": round(grade.match_stops(a.get("luma"), ref_luma, float(gr.get("match", 0.5))), 3),
+              "gain_db": round(max(-12.0, min(12.0, float(au.get("dialog_lufs", -18)) - a["lufs"])), 2)
+              if a.get("lufs") is not None else 0.0,
+              "line_t": a.get("line_t"), "speech": a.get("speech"), "trans_in": "cut", "tint": None,
+              "cliff": None, "score": a.get("score"), "flags": a.get("flags") or []}
+        if b.get("freeze"):
+            sh["cliff"] = {"freeze": float(b["freeze"]), "zoom": float(b.get("zoom", 1.08)),
+                           "desat": float(b.get("desat", 0.5))}
+        sh["_b"] = b
+        out.append(sh)
+
+    # ---- the hook card and the title window ----
+    cards, sfx = [], []
+    hook = ep.get("hook") or ""
+    hc = _card(lk, "hook")
+    hook_end = 0.0
+    if hc and hook.strip():
+        t = [float(x) for x in hc.get("timing", (0.45, 2.6, 0.35))]
+        at = 0.25
+        cards.append({"kind": "hook", "tpl": hc["tpl"], "data": {"hook_json": json.dumps(hook, ensure_ascii=False),
+                      "variant": variant}, "at": at, "y": int(hc.get("y", 260)), "x": 0,
+                      "size": list(SIZES.get(hc["tpl"], (1080, 520))), "timing": t, "hold_fps": int(hc.get("hold_fps", 0))})
+        hook_end = at + sum(t)
+    tc = _card(lk, "title")
+    title_win = None
+    shot0_end = out[0]["n_src"] / FPS if out else 0
+    if tc:
+        t = [float(x) for x in tc.get("timing", (0.8, 1.5, 0.45))]
+        dur = sum(t)
+        at = max(hook_end + 0.2, shot0_end - dur)
+        title_win = (at, at + dur)
+        data = {"series": stitle, "ep": f"ตอนที่ {n_ep}", "name": ep.get("title") or "", "variant": variant,
+                "kicker": tc.get("kicker") or KICKER.get(variant, ""), "cn": f"第{cn_num(n_ep)}集",
+                "seal": tc.get("seal", "令"), "gold": ""}
+        cards.append({"kind": "title", "tpl": tc["tpl"], "data": data, "at": round(at, 3), "y": int(tc.get("y", 330)),
+                      "x": 0, "size": list(SIZES.get(tc["tpl"], (1080, 900))), "timing": t,
+                      "hold_fps": int(tc.get("hold_fps", 12))})
+        if tc.get("sfx"):
+            sfx.append({"name": tc["sfx"], "at": round(at + 0.05, 3), "gain": float(tc.get("sfx_gain", -12))})
+
+    # ---- name cards: a freeze on each character's first speaking shot (never the hook, a twist or under the title)
+    nc = _card(lk, "name")
+    named = set()
+    by = {c["code"]: c for c in ep.get("cast") or []}
+    if nc:
+        t0 = 0.0
+        for sh in out:
+            who = sh["who"]
+            ok = (who in by and who not in named and sh["line"] and sh["i"] > 0 and sh["beat"] not in ("HOOK", "TWIST")
+                  and not (title_win and title_win[0] - 0.2 <= t0 < title_win[1] - 0.05))
+            if ok:
+                named.add(who)
+                sh["nh"] = frames(nc.get("freeze", 1.35))
+                sh["tint"] = nc.get("tint")
+                sh["name"] = {"name": by[who].get("name", ""), "role": short_role(by[who].get("role", ""))}
+            t0 += (sh["nh"] + sh["n_src"]) / FPS
+
+    # ---- the cliffhanger freeze and the end card ----
+    ec = _card(lk, "end")
+    for sh in out:
+        if sh["cliff"]:
+            extra = float(ec.get("dur", 3.2)) if (ec and sh["i"] == last) else 0.0
+            sh["nt"] = frames(sh["cliff"]["freeze"] + extra)
+
+    # ---- cuts between places ----
+    tr = (lk.get("cuts") or {}).get("location_change") or "cut"
+    for k in range(1, len(out)):
+        if out[k]["loc"] and out[k - 1]["loc"] and out[k]["loc"] != out[k - 1]["loc"]:
+            out[k]["trans_in"] = tr
+
+    # ---- output timeline ----
+    t = 0
+    for sh in out:
+        sh["f0"] = t
+        sh["frames"] = sh["nh"] + sh["n_src"] + sh["nt"]
+        sh["t0"] = round(t / FPS, 4)
+        sh["dur"] = round(sh["frames"] / FPS, 4)
+        t += sh["frames"]
+    total = t / FPS
+
+    for sh in out:
+        b = sh.pop("_b")
+        t0, live = sh["t0"], sh["t0"] + sh["nh"] / FPS
+        if b.get("sfx") and not sh["cliff"]:
+            sfx.append({"name": b["sfx"], "at": round(live, 3), "gain": float(b.get("sfx_gain", -10))})
+        if sh.get("name"):
+            d = {"name": sh["name"]["name"], "role": sh["name"]["role"], "variant": variant, "seal": ""}
+            nt = [float(x) for x in nc.get("timing", (0.45, 0.55, 0.3))]
+            cards.append({"kind": "name", "tpl": nc["tpl"], "data": d, "at": round(t0 + 0.04, 3), "x": 0,
+                          "y": int(nc.get("y", 1010)), "size": list(SIZES.get(nc["tpl"], (1080, 480))), "timing": nt,
+                          "hold_fps": 0})
+            if nc.get("sfx"):
+                sfx.append({"name": nc["sfx"], "at": round(t0 + 0.02, 3), "gain": float(nc.get("sfx_gain", -9))})
+        if sh["cliff"]:
+            tf = round(t0 + (sh["nh"] + sh["n_src"]) / FPS, 4)
+            sh["cliff"]["at"] = tf
+            if b.get("sfx"):
+                sfx.append({"name": b["sfx"], "at": tf, "gain": float(b.get("sfx_gain", -8))})
+            if ec and sh["i"] == last:
+                et = [float(x) for x in ec.get("timing", (0.9, 1.9, 0.4))]
+                at = tf + sh["cliff"]["freeze"]
+                hold = max(0.5, total - at - et[0] - et[2])
+                d = {"next": "ติดตามตอนต่อไป", "series": stitle, "ep_next": f"ตอนที่ {n_ep + 1}", "follow": "กดติดตามเพจ",
+                     "cn": "未完待续" if variant in ("palace", "power") else "", "variant": variant}
+                cards.append({"kind": "end", "tpl": ec["tpl"], "data": d, "at": round(at, 3), "x": 0, "y": 0,
+                              "size": [1080, 1920], "timing": [et[0], round(hold, 3), et[2]],
+                              "hold_fps": int(ec.get("hold_fps", 12))})
+                if ec.get("sfx"):
+                    sfx.append({"name": ec["sfx"], "at": round(at + 0.3, 3), "gain": float(ec.get("sfx_gain", -10))})
+        if sh["trans_in"] in ("ink", "leak"):
+            tpl = "trans_ink" if sh["trans_in"] == "ink" else "trans_leak"
+            ti = [0.38, 0.04, 0.5]
+            cards.append({"kind": "trans", "tpl": tpl, "data": {"variant": variant}, "at": round(t0 - ti[0], 3), "x": 0,
+                          "y": 0, "size": [1080, 1920], "timing": ti, "hold_fps": 0})
+        if sh["trans_in"] != "cut":
+            sfx.append({"name": "whoosh", "at": round(t0 - 0.28, 3), "gain": -13.0})
+
+    # ---- music ----
+    mu = (au.get("music") or {})
+    music = None
+    if mu and mu.get("mood"):
+        music = {"mood": mu["mood"], "gain_db": float(mu.get("gain_db", -22)), "seed": n_ep,
+                 "duck_db": float(au.get("duck_db", -9)), "dips": [], "stop": None, "resume": None}
+        for sh in out:
+            if (sh["beat"] == "TWIST" and (beats.get("TWIST") or {}).get("music") == "hit"):
+                music["dips"].append(sh["t0"])
+            if sh["cliff"]:
+                music["stop"] = sh["cliff"]["at"]
+                if sh["nt"] / FPS > sh["cliff"]["freeze"] + 0.5:
+                    music["resume"] = round(sh["cliff"]["at"] + sh["cliff"]["freeze"], 3)
+
+    # ---- subtitles ----
+    st = dict(lk.get("subs") or {})
+    subs = build_subs(out, st, ep, by)
+
+    cl = {"v": VERSION, "look": look_id, "variant": variant, "theme": theme, "fps": FPS, "w": int(lk.get("w", 1080)),
+          "h": int(lk.get("h", 1920)), "job": os.path.basename(os.path.normpath(job_dir)), "series": stitle,
+          "ep": n_ep, "title": ep.get("title") or "", "dur": round(total, 4), "frames": t,
+          "grade": {"preset": gr.get("preset", "classic"), "strength": float(gr.get("strength", 1.0)),
+                    "vignette": float(gr.get("vignette", 0)), "grain": float(gr.get("grain", 0)),
+                    "sharpen": float(gr.get("sharpen", 0.3))},
+          "shots": out, "cards": sorted(cards, key=lambda c: c["at"]), "sfx": sorted(sfx, key=lambda x: x["at"]),
+          "music": music, "subs_style": st, "subs": subs,
+          "audio": {"target_lufs": float(au.get("target_lufs", -14))},
+          "encode": {"max_mb": float((lk.get("encode") or {}).get("max_mb", 44))}, "locked": False}
+    if save:
+        save_cutlist(job_dir, cl)
+    return cl
+
+
+def build_subs(out, st, ep, by):
+    """Phrases of every spoken line on the output timeline (cut at clauses, wrapped by real width)."""
+    if not st:
+        return []
+    kw_all = hook_words(ep.get("hook")) + [c.get("name", "") for c in by.values() if c.get("name")]
+    lines = [sh["line"] for sh in out if sh["line"]]
+    if not lines:
+        return []
+    segs = dict(zip(lines, motion.segment(lines)))
+    meas = textkit.Measurer(st)
+    need = set()
+    for ln in lines:
+        need |= textkit.all_substrings_to_prime(ln, segs[ln])
+    meas.prime(need)
+    events = []
+    for sh in out:
+        if not sh["line"]:
+            continue
+        ph = textkit.phrases(sh["line"], sh.get("line_t"), segs[sh["line"]], meas, int(st.get("max_px", 880)),
+                             int(st.get("lines", 2)), sh.get("speech"))
+        live0 = sh["t0"] + sh["nh"] / FPS
+        live1 = live0 + sh["n_src"] / FPS
+        for p in ph:
+            s = live0 + (p["s"] - sh["in"])
+            e = live0 + (p["e"] - sh["in"])
+            s, e = max(s, live0), min(e, live1 + 0.25)
+            if e - s < 0.3:
+                continue
+            kws = [k for k in kw_all if k and any(k in ln for ln in p["lines"])]
+            events.append({"s": round(s, 3), "e": round(e, 3), "lines": p["lines"], "kw": kws, "shot": sh["i"]})
+    events.sort(key=lambda e: e["s"])
+    for a, b in zip(events, events[1:]):
+        if a["e"] > b["s"] - 0.02:
+            a["e"] = round(max(a["s"] + 0.3, b["s"] - 0.02), 3)
+    return events
+
+
+def cutlist_path(job_dir, look_id):
+    return os.path.join(job_dir, "edit", f"cutlist_{look_id}.json")
+
+
+def save_cutlist(job_dir, cl):
+    p = cutlist_path(job_dir, cl["look"])
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cl, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
+    return p
+
+
+def load_or_plan(job_dir, look_id, log=print, replan=False):
+    p = cutlist_path(job_dir, look_id)
+    if os.path.exists(p) and not replan:
+        try:
+            cl = json.load(open(p, encoding="utf-8"))
+            if cl.get("locked") and cl.get("v") == VERSION:
+                return cl
+        except ValueError:
+            pass
+    return plan(job_dir, look_id, log=log)
