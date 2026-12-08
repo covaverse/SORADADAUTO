@@ -1294,6 +1294,11 @@ def _resume_interrupted():
     _save_running()
 
 
+try:  # SORADADAUTO Studio (looks, new editor, story engine v2, library, new UI): optional, see studio/__init__.py
+    import studio; studio.setup(app, globals())  # noqa: E702
+except Exception as _e:
+    print("studio off:", _e)
+
 if __name__ == "__main__":
     _resume_interrupted()
     print(f"SORADADAUTO: http://127.0.0.1:{lan.PORT}", flush=True)
