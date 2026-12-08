@@ -7,6 +7,10 @@ which is what the parser tests replay."""
 import os, re, time
 
 RETRY_RE = re.compile(r"Something went wrong|overloaded|didn.t go through", re.I)
+# meta.ai declining a video in words meta.gen_video does not watch for ("ทำวิดีโอนี้ให้ไม่ได้ในตอนนี้ค่ะ"): it then
+# waits out its timeout and reports that no video showed up
+DECLINED_RE = re.compile(r"(?:ทำ|สร้าง)วิดีโอ(?:นี้|ให้)*ให้?ไม่ได้|ไม่สามารถ(?:ทำ|สร้าง)วิดีโอ|"
+                         r"can.?t (?:make|create|generate) (?:this|that|the|a) video", re.I)
 
 
 def fake():
@@ -75,9 +79,25 @@ def video(prompt, out_dir, photos=None, log=print, tries=3):
         try:
             got = meta.gen_video(prompt, out_dir, "Animate: ", list(photos or []) or None)
             return got[0]["file"]
+        except TimeoutError:
+            said = declined(meta)
+            if said:  # a refusal the caller can act on (the engine retries with the plainer wording)
+                raise RuntimeError(f"meta.ai ปฏิเสธการสร้างวิดีโอนี้ (\"{said}\")") from None
+            raise
         except RuntimeError as e:
             if not RETRY_RE.search(str(e)) or attempt == tries - 1:
                 raise
             wait = 20 if "Something went wrong" in str(e) else 60
             log(f"meta.ai ขัดข้อง ลองใหม่ใน {wait} วิ ({attempt + 1}/{tries - 1})")
             time.sleep(wait)
+
+
+def declined(meta):
+    """meta.ai's refusal on the page (the words that matched) after a video wait ran out with no video, or None.
+    gen_video opens a new chat for every video, so the page holds only this prompt and its answer."""
+    try:
+        tail = meta.page().evaluate("() => document.body.innerText.slice(-1500)")
+    except Exception:
+        return None
+    m = DECLINED_RE.search(tail or "")
+    return m.group(0) if m else None
