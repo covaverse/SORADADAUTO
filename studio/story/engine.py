@@ -485,7 +485,11 @@ def write_script(job_dir, sid, n, idea, log):
                                                                if k not in (s.get("locs") or {})}))
         sr = load(sid)
     all_locs = sr.get("locs") or {}
-    title = e["title"] or f"ตอนที่ {n}"
+    title = e["title"]
+    plan_t = next((o.get("title") for o in sr.get("outline") or [] if str(o.get("n")) == str(n)), "")
+    if plan_t and (not title or (sr.get("title") and sr["title"] in title) or re.fullmatch(r"\s*ตอนที่\s*\d+\s*", title)):
+        title = plan_t  # meta.ai often names the episode after the series; the season outline has its own name
+    title = title or f"ตอนที่ {n}"
     ep = {"title": title, "hook": e["hook"] or e["shots"][0]["line"], "shots": e["shots"], "summary": e["summary"],
           "cliff": e["cliff"], "caption": e["caption"], "locations": {k: v.get("desc", "") for k, v in all_locs.items()},
           "cast": cast_for_ep(sr), "series": sid, "n": n, "engine": 2, "genre": sr["genre"], "look": look_of(sr),

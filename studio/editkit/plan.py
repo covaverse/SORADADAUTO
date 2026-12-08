@@ -33,16 +33,39 @@ def cn_num(n):
     return ("" if t == 1 else CN_DIGIT[t]) + "十" + (CN_DIGIT[u] if u else "")
 
 
-def series_title(ep):
+def _series(ep):
     try:
         import drama
-        t = drama.load_series(ep.get("series")).get("title")
-        if t:
-            return t
+        return drama.load_series(ep.get("series")) or {}
     except Exception:
-        pass
+        return {}
+
+
+def series_title(ep, sr=None):
+    t = (_series(ep) if sr is None else sr).get("title")
+    if t:
+        return t
     m = re.search(r'ซีรีส์\s*"([^"]+)"', ep.get("premise") or "")
     return m.group(1) if m else (ep.get("title") or "")
+
+
+EP_NO = re.compile(r"(ตอนที่|ตอน|EP\.?)\s*\d+", re.I)
+
+
+def episode_name(ep, stitle, sr=None):
+    """The episode's own name for the title card. meta.ai's script often names an episode after the series
+    ("<series> ตอนที่ 1"), which the card already shows: then the season outline's title for it, or nothing."""
+    def own(t):
+        t = (t or "").replace(stitle, " ") if stitle else (t or "")
+        return re.sub(r"\s+", " ", EP_NO.sub(" ", t)).strip(" ·:|,-–—")
+    name = own(ep.get("title"))
+    if name:
+        return name
+    n = str(ep.get("n") or 1)
+    for o in (_series(ep) if sr is None else sr).get("outline") or []:
+        if str(o.get("n")) == n and own(o.get("title")):
+            return own(o["title"])
+    return ""
 
 
 def short_role(role, n=34):
@@ -142,7 +165,8 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
     shots = source_shots(job_dir, ep)
     an = analyze.analyze_episode(job_dir, dict(ep, shots=shots), log=log, force=force_analysis)
     n_ep = int(ep.get("n") or 1)
-    stitle = series_title(ep)
+    sr = _series(ep)
+    stitle = series_title(ep, sr)
     variant = lk.get("variant", "classic")
     theme = dict(lk.get("theme") or {})
     beats = lk.get("beats") or {}
@@ -218,7 +242,7 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         dur = sum(t)
         at = max(hook_end + 0.2, shot0_end - dur)
         title_win = (at, at + dur)
-        data = {"series": stitle, "ep": f"ตอนที่ {n_ep}", "name": ep.get("title") or "", "variant": variant,
+        data = {"series": stitle, "ep": f"ตอนที่ {n_ep}", "name": episode_name(ep, stitle, sr), "variant": variant,
                 "kicker": tc.get("kicker") or KICKER.get(variant, ""), "cn": f"第{cn_num(n_ep)}集",
                 "seal": tc.get("seal", "令"), "gold": ""}
         cards.append({"kind": "title", "tpl": tc["tpl"], "data": data, "at": round(at, 3), "y": int(tc.get("y", 330)),
@@ -325,7 +349,7 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
 
     # ---- subtitles ----
     st = dict(lk.get("subs") or {})
-    subs = build_subs(out, st, ep, by)
+    subs = build_subs(out, st, ep, by, cards)
 
     cl = {"v": VERSION, "look": look_id, "variant": variant, "theme": theme, "fps": FPS, "w": int(lk.get("w", 1080)),
           "h": int(lk.get("h", 1920)), "job": os.path.basename(os.path.normpath(job_dir)), "series": stitle,
@@ -342,7 +366,22 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
     return cl
 
 
-def build_subs(out, st, ep, by):
+def clear_of_cards(events, cards, kinds=("name",)):
+    """Name cards and subtitles share the lower third, so no subtitle shows while one is up: a phrase said under
+    the card (a line led in over its freeze) appears as the card goes; a phrase running into it ends as it comes."""
+    wins = [(c["at"], c["at"] + sum(c["timing"])) for c in cards or [] if c.get("kind") in kinds]
+    for ev in events:
+        for w0, w1 in wins:
+            if ev["s"] < w1 and ev["e"] > w0:
+                if ev["s"] >= w0 - 0.3:
+                    ev["s"] = round(w1 + 0.02, 3)
+                    ev["e"] = round(max(ev["e"], ev["s"] + 0.6), 3)
+                else:
+                    ev["e"] = round(w0 - 0.02, 3)
+    return [ev for ev in events if ev["e"] - ev["s"] >= 0.3]
+
+
+def build_subs(out, st, ep, by, cards=None):
     """Phrases of every spoken line on the output timeline (cut at clauses, wrapped by real width)."""
     if not st:
         return []
@@ -372,6 +411,7 @@ def build_subs(out, st, ep, by):
                 continue
             kws = [k for k in kw_all + ([sh["kw"]] if sh.get("kw") else []) if k and any(k in ln for ln in p["lines"])]
             events.append({"s": round(s, 3), "e": round(e, 3), "lines": p["lines"], "kw": kws, "shot": sh["i"]})
+    events = clear_of_cards(events, cards)
     events.sort(key=lambda e: e["s"])
     for a, b in zip(events, events[1:]):
         if a["e"] > b["s"] - 0.02:

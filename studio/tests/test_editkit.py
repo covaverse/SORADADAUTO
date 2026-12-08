@@ -96,6 +96,15 @@ class PlanHelpers(unittest.TestCase):
     def test_hook_words(self):
         self.assertEqual(plan.hook_words("a | b [ครั้งที่ร้อย] | [x] c"), ["ครั้งที่ร้อย", "x"])
 
+    def test_episode_name_never_repeats_the_series(self):
+        sr = {"title": "ตื่นมาก่อนตาย", "outline": [{"n": "1", "title": "คืนวิวาห์ที่ไม่ได้ตาย"}, {"n": "2", "title": ""}]}
+        ep = {"n": 1, "title": "ตื่นมาก่อนตาย ตอนที่ 1"}
+        self.assertEqual(plan.episode_name(ep, "ตื่นมาก่อนตาย", sr), "คืนวิวาห์ที่ไม่ได้ตาย")
+        self.assertEqual(plan.episode_name(dict(ep, n=2), "ตื่นมาก่อนตาย", sr), "")
+        self.assertEqual(plan.episode_name(dict(ep, title="ตอนที่ 1: ยาพิษในถ้วยทอง"), "ตื่นมาก่อนตาย", sr),
+                         "ยาพิษในถ้วยทอง")
+        self.assertEqual(plan.episode_name({"n": 1, "title": "ยาพิษ"}, "", {}), "ยาพิษ")
+
     def test_from_clips_map_back_with_manual_trims(self):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "clips"))
@@ -310,6 +319,27 @@ class Tighten(unittest.TestCase):
 
     def test_no_words(self):
         self.assertEqual(plan.tighten(1.0, [], None, "CONFLICT", {}), 1.0)
+
+
+class SubsClearOfCards(unittest.TestCase):
+    CARD = [{"kind": "name", "at": 30.04, "timing": [0.45, 0.55, 0.3]}, {"kind": "title", "at": 4.0, "timing": [1, 1, 1]}]
+
+    def test_phrase_said_under_the_card_waits_for_it(self):
+        ev = plan.clear_of_cards([{"s": 30.6, "e": 31.9, "lines": ["ข้าได้ยินเสียงระฆัง"]}], self.CARD)
+        self.assertEqual(ev[0]["s"], round(30.04 + 1.3 + 0.02, 3))
+        self.assertEqual(ev[0]["e"], round(ev[0]["s"] + 0.6, 3))      # still on screen long enough to read
+
+    def test_short_phrase_under_the_card_still_shows(self):
+        ev = plan.clear_of_cards([{"s": 30.5, "e": 31.0, "lines": ["หยุด"]}], self.CARD)
+        self.assertAlmostEqual(ev[0]["e"] - ev[0]["s"], 0.6)
+
+    def test_phrase_before_the_card_ends_as_it_comes(self):
+        ev = plan.clear_of_cards([{"s": 28.0, "e": 30.4, "lines": ["ก"]}], self.CARD)
+        self.assertEqual(ev[0]["e"], 30.02)
+
+    def test_other_cards_and_clear_phrases_are_left(self):
+        evs = [{"s": 4.5, "e": 6.0, "lines": ["ก"]}, {"s": 31.5, "e": 33.0, "lines": ["ข"]}]
+        self.assertEqual(plan.clear_of_cards([dict(e) for e in evs], self.CARD), evs)
 
 
 class MeltEnd(unittest.TestCase):
