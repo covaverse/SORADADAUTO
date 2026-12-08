@@ -342,6 +342,33 @@ def cast(txt):
     return uniq
 
 
+def looks(txt, people):
+    """The LOOKS block (characters added after the bible) -> {code: {"look", "voice"}}. people = [(code, name)]:
+    a row is matched by its code letter, or by the name when meta.ai left the code out. The look is the longest
+    English field, the voice the English field that says "voice" (else the other English field)."""
+    want = {code: name for code, name in people}
+    out = {}
+    for l in block(txt, "LOOKS").splitlines():
+        parts = split_fields(l)
+        if len(parts) < 2:
+            continue
+        code = next((p.upper() for p in parts if re.fullmatch(r"[A-Za-z]", p) and p.upper() in want), None)
+        if not code:
+            code = next((c for c, n in want.items() if n and any(n in p for p in parts)), None)
+        if not code or code in out:
+            continue
+        eng = [re.sub(r"(?i)^english (look|voice)\s*:\s*", "", p) for p in parts
+               if not THAI.search(p) and len(re.findall(r"[A-Za-z]", p)) >= 4]
+        voice = next((p for p in eng if re.search(r"\bvoice\b", p, re.I)), "")
+        rest = [p for p in eng if p != voice]
+        look = max(rest, key=len, default="")
+        if not voice:
+            voice = next((p for p in rest if p != look), "")
+        if _is_english(look):
+            out[code] = {"look": look, "voice": voice}
+    return out
+
+
 def locations(txt):
     out = {}
     for l in block(txt, "LOCATIONS").splitlines():

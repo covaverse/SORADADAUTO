@@ -11,8 +11,11 @@ Episode n (task n>=1), by what jobs/<job>/episode.json already holds:
 
 Every meta.ai video asks quota.drama_allowed first; when it says no the episode is paused, and the ticker here
 queues it again once it may go on. Work a restart interrupted is listed in studio/data/running.json and queued again
-by the same ticker. auto=True runs the whole series set-up without stopping for the user (the pilot)."""
-import json, os, re, shutil, threading, time
+by the same ticker. auto=True runs the whole series set-up without stopping for the user (the pilot).
+
+A character the owner adds after the bible (add_cast) waits with look_pending until meta.ai's chat writes his
+English look and voice; the next set-up or episode turn does that before anything else."""
+import json, os, re, shutil, string, threading, time
 
 from .. import APP_DIR, DATA, g, note, quota, settings
 from . import doctor, faces, genres, parse, prompting, prompts, writers
@@ -199,6 +202,9 @@ def _series_step(sid, log):
     raw = os.path.join(sdir(sid), "raw")
     st = sr.get("stage") or "pitch"
     mark(sid, 0, error=None, paused=None)
+    if st in ("cast", "faces", "ready") and pending_looks(sr):
+        write_looks(sid, log)
+        return {"_next": True, "stage": "faces"} if st == "faces" else {"stage": st}
     if st == "pitch":
         log(f"meta.ai เสนอพล็อตแนว {gn['label']}")
         txt = writers.chat(raw, log).ask(prompts.pitch(gn, sr.get("idea") or ""), "PITCH_END", 240, "pitch")
@@ -271,6 +277,92 @@ def _series_step(sid, log):
     return {"stage": st}
 
 
+# ---------- characters added after the bible ----------
+MAX_CAST_ALL = 8  # a letter each, and every one costs a face (one meta.ai video)
+
+
+def pending_looks(sr):
+    return [c for c in sr.get("cast") or [] if c.get("look_pending")]
+
+
+def add_cast(sid, name, role="", gender="", look="", voice="", secret=""):
+    """A character the bible left out (the fiancé episode 2 needs, say) -> his cast row, with the next free letter.
+    An English look is used as it is; a blank or Thai one (a hint) is written by meta.ai in the next set-up turn
+    (look_pending), and so is a blank or Thai voice. His face is made like everyone else's: when an episode first
+    uses him, or with the faces button."""
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("ใส่ชื่อตัวละคร")
+    gn = genres.get(load(sid)["genre"])
+    look, voice = (look or "").strip(), (voice or "").strip()
+    look_ok = parse._is_english(look)
+    voice_ok = bool(voice) and not parse.THAI.search(voice)
+    if not gender and look_ok:
+        gender = "f" if re.search(r"\b(woman|girl|lady|female)\b", look, re.I) else (
+            "m" if re.search(r"\b(man|boy|male|gentleman)\b", look, re.I) else "")
+    out = {}
+
+    def f(sr):
+        cast = sr.setdefault("cast", [])
+        if len(cast) >= MAX_CAST_ALL:
+            raise ValueError(f"เรื่องนี้มีตัวละครครบ {MAX_CAST_ALL} ตัวแล้ว")
+        if any((c.get("name") or "").strip() == name for c in cast):
+            raise ValueError(f"มีตัวละครชื่อ {name} อยู่แล้ว")
+        used = {c.get("code") for c in cast}
+        c = {"code": next(x for x in string.ascii_uppercase if x not in used), "name": name, "role": role,
+             "secret": secret, "gender": gender, "look": look if look_ok else "",
+             "voice": voice if voice_ok else genres.voice_for(gn, role, gender), "added": round(time.time())}
+        if look_ok:
+            c["look_short"] = prompting.look_short(look)
+        elif look:
+            c["look_hint"] = look
+        if not voice_ok:
+            c["voice_auto"] = True
+            if voice:
+                c["voice_hint"] = voice
+        if not look_ok or c.get("voice_hint"):
+            c["look_pending"] = True
+        cast.append(c)
+        out.update(c)
+    update(sid, f)
+    return out
+
+
+def write_looks(sid, log=print):
+    """meta.ai's chat writes the English look (and voice) of every character waiting for one -> their codes."""
+    sr = load(sid)
+    pend = pending_looks(sr)
+    if not pend:
+        return []
+    gn = genres.get(sr["genre"])
+    log("meta.ai เขียนหน้าตาและน้ำเสียงของ " + ", ".join(c["name"] for c in pend))
+    txt = writers.chat(os.path.join(sdir(sid), "raw"), log).ask(prompts.cast_more(gn, sr, pend), "LOOKS_END", 240,
+                                                                 "looks")
+    got = parse.looks(txt, [(c["code"], c["name"]) for c in pend])
+    done = []
+
+    def f(s):
+        for x in s.get("cast") or []:
+            w = got.get(x["code"])
+            if not (x.get("look_pending") and w):
+                continue
+            if not x.get("look"):
+                x["look"] = w["look"]
+                x["look_short"] = prompting.look_short(w["look"])
+            if x.get("voice_auto") and w.get("voice"):
+                x["voice"] = w["voice"]
+            for k in ("look_pending", "look_hint", "voice_hint", "voice_auto"):
+                x.pop(k, None)
+            done.append(x["code"])
+    update(sid, f)
+    left = [c["name"] for c in pend if c["code"] not in done]
+    if left:
+        raise RuntimeError("อ่านหน้าตาของ " + ", ".join(left) + " จากคำตอบของ meta.ai ไม่ได้ — กดลองใหม่ "
+                           "หรือใส่หน้าตาเป็นภาษาอังกฤษเอง")
+    log("ได้หน้าตาและน้ำเสียงของ " + ", ".join(c["name"] for c in pend))
+    return done
+
+
 # ---------- faces ----------
 def has_face(c):
     import library
@@ -339,6 +431,8 @@ def make_face(sid, code, log=print):
     sr = load(sid)
     gn = genres.get(sr["genre"])
     c = next(x for x in sr["cast"] if x["code"] == code)
+    if c.get("look_pending") or not c.get("look"):
+        raise RuntimeError(f"ยังไม่มีหน้าตาของ {c['name']} (รอ meta.ai เขียน หรือใส่เองเป็นภาษาอังกฤษ)")
     mid = c.get("model_id")
     if not (mid and library.get("model", int(mid))):
         skip_reserved_model_ids()
@@ -398,6 +492,10 @@ def _episode_step(job_dir, sid, n, a, log):
     if sr.get("stage") in ("pitch", "pick", "bible") or not sr.get("cast"):
         raise RuntimeError("ยังสร้างเรื่องไม่เสร็จ (เลือกพล็อตและทำไบเบิลก่อน)")
     mark(sid, n, paused=None, error=None)
+    if pending_looks(sr):  # a character added for this episode gets his look before the script and the faces
+        mark(sid, n, status="เขียนหน้าตาตัวละครใหม่")
+        write_looks(sid, log)
+        return {"_next": True, "stage": "looks"}
     if not os.path.exists(os.path.join(job_dir, "episode.json")):
         mark(sid, n, status="เขียนบท")
         e = _ep_entry(sr, n) or {}
@@ -702,6 +800,29 @@ def resume_paused():
     return out
 
 
+def resume_looks():
+    """A character added while the set-up was busy on its last turn (or before a restart) still gets his look:
+    queue the set-up again. Not after an error (the owner presses retry) and only chat, so no quota check."""
+    out = []
+    root = series_root()
+    if not os.path.isdir(root):
+        return out
+    for fn in sorted(os.listdir(root)):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            sr = load(fn[:-5])
+        except (OSError, ValueError):
+            continue
+        if sr.get("engine") != 2 or sr.get("error") or sr.get("stage") not in ("cast", "faces", "ready"):
+            continue
+        job = setup_job(sr["id"])
+        if pending_looks(sr) and not busy(job):
+            queue(sr["id"], job, 0)
+            out.append(job)
+    return out
+
+
 def _tick():
     time.sleep(45)
     try:
@@ -709,10 +830,11 @@ def _tick():
     except Exception as e:
         print("story ticker (restart):", e, flush=True)
     while True:
-        try:
-            resume_paused()
-        except Exception as e:
-            print("story ticker:", e, flush=True)
+        for fn in (resume_paused, resume_looks):
+            try:
+                fn()
+            except Exception as e:
+                print("story ticker:", e, flush=True)
         time.sleep(300)
 
 

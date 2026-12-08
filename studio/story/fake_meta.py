@@ -136,6 +136,28 @@ def episode_answer(prompt, long_hook=True):
             "CLIFF_END\nCAPTION_START\nถ้าคุณย้อนเวลาได้ จะทำอะไรเป็นอย่างแรก? #ซีรีส์จีน #เกิดใหม่ล้างแค้น\nCAPTION_END")
 
 
+def looks_answer(prompt):
+    """Looks for the characters under "ตัวละครใหม่": the first row numbered, with its code and the voice before the
+    look; later rows without a code (matched by name), as meta.ai sometimes writes them."""
+    part = prompt.split("ตัวละครใหม่ที่ต้องเพิ่มเข้าเรื่อง:", 1)[-1]
+    ancient = "ย้อนยุค" in prompt
+    rows = []
+    for k, (code, name) in enumerate(re.findall(r"^- ([A-Z]): ([^—\n]+?) —", part, re.M)):
+        line = next((l for l in part.splitlines() if l.startswith(f"- {code}:")), "")
+        if "ผู้ชาย" in line:
+            look = ("Chinese man, 24, gentle narrow face, long black hair tied with a jade hairpin, cream white "
+                    "scholar's robe with silver embroidery") if ancient else (
+                    "Thai man, 28, narrow face, neat short black hair, cream linen suit")
+            voice = "soft polite man's voice that turns cold"
+        else:
+            look = ("Chinese woman, 30, sharp oval face, hair in a low bun with a red ribbon, dark green robe"
+                    if ancient else "Thai woman, 30, sharp oval face, low bun, dark green dress")
+            voice = "low husky woman's voice, slow and careful"
+        rows.append(f"{k + 1}. {code} || {name.strip()} || English voice: {voice} || English look: {look}" if k == 0
+                    else f"{name.strip()} || {look} || {voice}")
+    return "LOOKS_START\n" + "\n".join(rows) + "\nLOOKS_END"
+
+
 class FakeChat:
     def __init__(self, raw_dir=None, log=print):
         self.raw_dir, self.log, self.page, self.n = raw_dir, log, "", 0
@@ -159,6 +181,8 @@ class FakeChat:
         elif end == "SHOTS_END":
             n = _num(r"\((\d+) ช็อต\)", prompt, 8)
             ans = "SHOTS_START\n" + "\n".join(_shot_rows(self.last_episode or prompt, n, False)) + "\nSHOTS_END"
+        elif end == "LOOKS_END":
+            ans = looks_answer(prompt)
         else:
             ans = ""
         self.page += "\n" + prompt + "\n" + ans  # the chat shows every prompt and answer, oldest first

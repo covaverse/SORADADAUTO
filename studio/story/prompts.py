@@ -6,7 +6,8 @@ BIBLE    the chosen idea as a series: logline, rules of the world, cast with loo
 OUTLINE  the season, episode by episode: goal, twist, cliffhanger (asked in the same chat right after the bible)
 EPISODE  one episode as SHOTS2 lines: who, line, who is in frame, place, camera, beat, emotion, key word, sound
 REPAIR   when too few SHOTS lines can be read: the same chat is asked to send the block again
-DOCTOR   when the pacing rules are broken (see doctor.py): the same chat is asked to fix exactly those problems"""
+DOCTOR   when the pacing rules are broken (see doctor.py): the same chat is asked to fix exactly those problems
+LOOKS    characters the owner adds after the bible: their English look and voice, matched to the cast's style"""
 
 ERA_TH = {"ancient": "ย้อนยุคจีนโบราณ", "modern": "ยุคปัจจุบัน"}
 
@@ -143,6 +144,23 @@ FIXNOTES_START
 (สิ่งที่แก้ บรรทัดละข้อ)
 FIXNOTES_END"""
 
+LOOKS = """ซีรีส์สั้นแนวตั้ง "{title}" แนว {label} ({era})
+เรื่อง: {logline}
+ตัวละครเดิม (หน้าตา | น้ำเสียง ที่ใช้ถ่ายอยู่แล้ว):
+{roster}
+ตัวละครใหม่ที่ต้องเพิ่มเข้าเรื่อง:
+{people}
+เขียนหน้าตาและน้ำเสียงภาษาอังกฤษของตัวละครใหม่ทุกตัว ให้เข้ากับยุคและภาพของตัวละครเดิม
+- หน้าตา: สัญชาติ อายุ รูปหน้า ทรงผม เครื่องประดับ ชุด ต้องต่างจากตัวละครเดิมชัดเจนในช็อตโคลสอัพ (โดยเฉพาะสีชุดและทรงผม) และใส่ชุดเดิมทุกตอน
+- น้ำเสียง: ภาษาอังกฤษสั้นๆ ไม่ซ้ำกับตัวละครเดิม
+- ถ้ามีคำใบ้จากผู้สร้าง ให้ทำตามคำใบ้
+ข้อห้าม: {taboo}
+ตอบตามรูปแบบนี้เท่านั้น:
+LOOKS_START
+(ตัวละครละบรรทัด รูปแบบ: รหัส || ชื่อ || English look: nationality, age, face, hair, outfit || English voice: ...
+ ตัวอย่าง: {example})
+LOOKS_END"""
+
 
 def _join(xs, sep=" / "):
     return sep.join(x for x in xs if x)
@@ -222,3 +240,30 @@ def repair(bad, shots):
 
 def doctor(problems):
     return DOCTOR.format(problems="\n".join(f"- {p}" for p in problems))
+
+
+def cast_more(g, sr, people):
+    """meta.ai writes the English look and voice of characters added after the bible (people: their cast rows,
+    with the owner's Thai hints if any). The cast that is already filmed is shown so the newcomer looks different."""
+    have = [c for c in sr.get("cast") or [] if c.get("look") and not c.get("look_pending")]
+    roster = "\n".join(f"- {c['code']} {c['name']} ({c.get('role', '')}): {c['look']} | {c.get('voice', '')}"
+                       for c in have) or "- (ยังไม่มี)"
+    sex = {"f": "ผู้หญิง", "m": "ผู้ชาย"}
+    rows = []
+    for c in people:
+        bits = [f"- {c['code']}: {c['name']}", c.get("role") or "ตัวละครในเรื่อง", sex.get(c.get("gender"), "")]
+        if c.get("secret"):
+            bits.append(f"เป้าหมาย/ความลับ: {c['secret']}")
+        if c.get("look_hint"):
+            bits.append(f"คำใบ้หน้าตา: {c['look_hint']}")
+        if c.get("voice_hint"):
+            bits.append(f"คำใบ้น้ำเสียง: {c['voice_hint']}")
+        rows.append(" — ".join(b for b in bits if b))
+    nat = next((c["look"].split()[0] for c in have if c["look"].split()), "")  # "Chinese", "Thai"
+    first = people[0]
+    who = {"f": "woman", "m": "man"}.get(first.get("gender"), "person")
+    ex = (f"{first['code']} || {first['name']} || English look: {(nat + ' ') if nat else ''}{who}, <age>, <face>, "
+          "<hair>, <outfit and its colour> || English voice: <voice>")
+    return LOOKS.format(title=sr.get("title", ""), label=g["label"], era=ERA_TH.get(g.get("era"), ""),
+                        logline=(sr.get("bible") or {}).get("logline") or sr.get("world") or "-", roster=roster,
+                        people="\n".join(rows), taboo=_join((g.get("taboo") or []) + [COMMON_RULES]), example=ex)

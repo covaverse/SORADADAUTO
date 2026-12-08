@@ -205,6 +205,41 @@ class Prompts(unittest.TestCase):
         self.assertIn("ตอนนี้ต้องเฉลย", prompts.episode(GN, self.sr, 4))  # the bible's secret for episode 4
 
 
+# ---------- characters added after the bible ----------
+class AddedCast(unittest.TestCase):
+    def setUp(self):
+        self.sr = made_series()
+        self.new = [{"code": "E", "name": "เว่ยฉางหมิง", "role": "คู่หมั้นของนางเอก", "gender": "m",
+                     "secret": "ร่วมมือกับแม่เลี้ยง", "look": "", "look_pending": True, "look_hint": "ชุดสีขาวครีม"},
+                    {"code": "F", "name": "แม่นมหลี่", "role": "แม่นมของจวน", "gender": "f", "look": "",
+                     "look_pending": True, "voice_hint": "เสียงแหบต่ำ"}]
+        self.prompt = prompts.cast_more(GN, dict(self.sr, cast=self.sr["cast"] + self.new), self.new)
+
+    def test_the_prompt_shows_the_filmed_cast_and_the_hints(self):
+        for c in self.sr["cast"]:
+            self.assertIn(c["look"], self.prompt)              # so the newcomer looks different from everyone
+        self.assertIn("- E: เว่ยฉางหมิง — คู่หมั้นของนางเอก — ผู้ชาย — เป้าหมาย/ความลับ: ร่วมมือกับแม่เลี้ยง", self.prompt)
+        self.assertIn("คำใบ้หน้าตา: ชุดสีขาวครีม", self.prompt)
+        self.assertIn("คำใบ้น้ำเสียง: เสียงแหบต่ำ", self.prompt)
+        self.assertIn("English look: Chinese man, <age>", self.prompt)  # the example follows the cast's nationality
+        self.assertEqual(self.prompt.count("LOOKS_END"), 1)
+
+    def test_looks_are_read_by_code_or_by_name(self):
+        got = parse.looks(fake_meta.looks_answer(self.prompt), [("E", "เว่ยฉางหมิง"), ("F", "แม่นมหลี่")])
+        self.assertEqual(sorted(got), ["E", "F"])
+        self.assertTrue(got["E"]["look"].startswith("Chinese man, 24"))   # the voice came first in that row
+        self.assertEqual(got["E"]["voice"], "soft polite man's voice that turns cold")
+        self.assertTrue(got["F"]["look"].startswith("Chinese woman, 30"))  # no code in that row: found by name
+
+    def test_untidy_looks(self):
+        txt = ("LOOKS_START\n| E | เว่ยฉางหมิง | Chinese man, 24, narrow face, long black hair, cream robe | soft polite tone |\n"
+               "F || แม่นมหลี่ || ผมสีเทา ชุดเขียว || ไม่รู้\n"
+               "G || คนอื่น || Chinese man, 50, round face, grey beard, brown robe || deep voice\nLOOKS_END")
+        got = parse.looks(txt, [("E", "เว่ยฉางหมิง"), ("F", "แม่นมหลี่")])
+        self.assertEqual(sorted(got), ["E"])                      # F has no English look; G was not asked for
+        self.assertEqual(got["E"]["voice"], "soft polite tone")  # the other English field, without the word voice
+
+
 # ---------- the script doctor ----------
 class PlaceJumps(unittest.TestCase):
     def shots(self, places):
@@ -487,6 +522,58 @@ class Offline(unittest.TestCase):
         self.assertEqual(engine.load(sid)["error"], "meta.ai ไม่ตอบ")
         self.assertEqual(engine._running(), {})
 
+    def test_a_character_added_later_gets_his_look_before_any_face(self):
+        sr = engine.new_series("cn_rebirth", auto=True)
+        sid = sr["id"]
+        self.run_job(sid, engine.setup_job(sid), 0)               # pitch, bible, four faces: ready
+        videos = fake_meta.STATE["videos"]
+        c = engine.add_cast(sid, "เว่ยฉางหมิง", "คู่หมั้นของนางเอก ภายนอกสุภาพ", "m", look="ชุดขาวครีม ยิ้มอ่อนโยน")
+        self.assertEqual((c["code"], c["look"], c["look_hint"]), ("E", "", "ชุดขาวครีม ยิ้มอ่อนโยน"))
+        self.assertTrue(c["look_pending"] and c["voice_auto"] and c["voice"])  # the genre's voice until meta.ai's
+        with self.assertRaises(ValueError):
+            engine.add_cast(sid, "เว่ยฉางหมิง")                    # the same name twice
+        with self.assertRaises(RuntimeError):
+            engine.make_face(sid, "E")                            # never a face from an empty look
+        res, steps = self.run_job(sid, engine.setup_job(sid), 0)
+        self.assertEqual((res, len(steps)), ({"stage": "ready"}, 1))
+        e = engine.load(sid)["cast"][-1]
+        self.assertTrue(e["look"].startswith("Chinese man") and e["look_short"])
+        self.assertEqual(e["voice"], "soft polite man's voice that turns cold")
+        self.assertFalse({"look_pending", "look_hint", "voice_auto"} & set(e))
+        self.assertFalse(engine.has_face(e))
+        self.assertEqual(fake_meta.STATE["videos"], videos)       # no meta.ai video: his face comes later
+        self.assertTrue(any("looks" in fn for fn in os.listdir(os.path.join(engine.sdir(sid), "raw"))))
+        # one added while an episode waits is written before its script, and keeps the voice she was given
+        f = engine.add_cast(sid, "แม่นมหลี่", "แม่นมของจวน", "f", voice="low husky voice")
+        job, n = engine.add_episode(sid)
+        jd = os.path.join(self.jobs, job)
+        os.makedirs(jd, exist_ok=True)
+        res = engine.step(jd, {"job": job, "series": sid, "n": n}, self.logs.append)
+        self.assertEqual(res, {"_next": True, "stage": "looks"})
+        f = engine.load(sid)["cast"][-1]
+        self.assertTrue(f["look"].startswith("Chinese woman"))
+        self.assertEqual(f["voice"], "low husky voice")
+        self.assertFalse(os.path.exists(os.path.join(jd, "episode.json")))
+        engine.add_cast(sid, "คนที่เจ็ด", look="Chinese man, 40, square face, short beard, grey robe")
+        engine.add_cast(sid, "คนที่แปด", look="Chinese woman, 60, thin face, white hair bun, brown robe")
+        self.assertEqual([x["gender"] for x in engine.load(sid)["cast"][-2:]], ["m", "f"])
+        with self.assertRaises(ValueError):
+            engine.add_cast(sid, "คนที่เก้า")                       # eight is the most
+
+    def test_the_ticker_writes_a_look_the_set_up_missed(self):
+        sr = engine.new_series("cn_rebirth")
+        sid, job = sr["id"], engine.setup_job(sr["id"])
+        engine.update(sid, lambda s: s.update(stage="ready", cast=made_series()["cast"][:2]))
+        engine.add_cast(sid, "เว่ยฉางหมิง", "คู่หมั้น", "m")
+        self.tasks["x"] = {"kind": "drama", "args": {"job": job}, "status": "running"}
+        self.assertEqual(engine.resume_looks(), [])               # the set-up is busy and sees it itself
+        self.tasks.clear()
+        engine.mark(sid, 0, error="meta.ai ไม่ตอบ")
+        self.assertEqual(engine.resume_looks(), [])               # after an error the owner presses retry
+        engine.mark(sid, 0, error=None)
+        self.assertEqual(engine.resume_looks(), [job])
+        self.assertEqual(self.queued, [(sid, job, 0)])
+
     # ---------- the API's guards ----------
     def client(self):
         from flask import Flask
@@ -529,6 +616,38 @@ class Offline(unittest.TestCase):
         r = c.post(f"/api/studio/series/{sid}/episode", json={"idea": "อ๋องมาที่จวน"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()["n"], 2)
+
+    def test_api_add_a_character(self):
+        sr = engine.new_series("cn_rebirth")
+        sid, setup = sr["id"], (sr["id"], engine.setup_job(sr["id"]), 0)
+        c = self.client()
+        add = f"/api/studio/series/{sid}/cast"
+        self.assertEqual(c.post(add, json={"name": "เว่ยฉางหมิง"}).status_code, 409)   # no bible yet
+        engine.update(sid, lambda s: s.update(stage="ready", cast=made_series()["cast"][:2]))
+        self.assertEqual(c.post(add, json={"role": "คู่หมั้น"}).status_code, 400)       # no name
+        r = c.post(add, json={"name": "  เว่ยฉางหมิง ", "role": "คู่หมั้นของนางเอก", "gender": "m",
+                              "secret": "ร่วมมือกับแม่เลี้ยง"})
+        self.assertEqual(r.status_code, 200)
+        d = r.get_json()
+        new = d["cast"][-1]
+        self.assertEqual((d["added"], new["name"], new["gender"], new["look"], new["look_pending"]),
+                         ("C", "เว่ยฉางหมิง", "m", "", True))
+        self.assertEqual(self.queued[-1], setup)                                         # meta.ai writes his look
+        self.assertEqual(c.post(add, json={"name": "เว่ยฉางหมิง"}).status_code, 409)     # the same name again
+        n = len(self.queued)
+        r = c.post(add, json={"name": "แม่นมหลี่", "gender": "f", "voice": "warm old woman's voice",
+                              "look": "Chinese woman, 55, kind round face, grey hair bun, plain brown robe"})
+        self.assertFalse(r.get_json()["cast"][-1]["look_pending"])
+        self.assertEqual(len(self.queued), n)                                            # nothing to write
+        r = c.post(f"/api/studio/series/{sid}/cast/D", json={"look": "ผมขาว ใจดี"})       # Thai on the card: a hint
+        self.assertTrue(r.get_json()["cast"][-1]["look_pending"])
+        self.assertEqual(engine.load(sid)["cast"][-1]["look_hint"], "ผมขาว ใจดี")
+        r = c.post(f"/api/studio/series/{sid}/cast/C",
+                   json={"look": "Chinese man, 24, gentle narrow face, long black hair, cream robe"})
+        self.assertFalse(r.get_json()["cast"][2]["look_pending"])                       # his own look ends the wait
+        self.queued.clear()
+        self.assertEqual(c.post(f"/api/studio/series/{sid}/retry", json={}).status_code, 200)
+        self.assertEqual(self.queued, [setup])                                           # D still waits
 
 
 if __name__ == "__main__":

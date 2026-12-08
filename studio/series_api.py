@@ -7,7 +7,7 @@ from flask import abort, jsonify, request, send_file
 
 from . import g, lane, looks
 from .routes import bp
-from .story import engine, genres
+from .story import engine, genres, parse
 
 SID_RE = re.compile(r"^[\w-]{1,80}$")
 CODE_RE = re.compile(r"^[A-Z]$")
@@ -109,7 +109,8 @@ def _public(sr, full=True):
         out.update(idea=sr.get("idea"), pitches=sr.get("pitches") or [], pitch=sr.get("pitch"),
                    bible=sr.get("bible") or {}, outline=sr.get("outline") or [], world=sr.get("world"))
         out["cast"] = [dict({k: c.get(k) for k in ("code", "name", "role", "gender", "secret", "look", "voice")},
-                            face_url=_face_url(sid, c)) for c in sr.get("cast") or []]
+                            face_url=_face_url(sid, c), look_pending=bool(c.get("look_pending")))
+                       for c in sr.get("cast") or []]
         out["locs"] = [{"code": k, "name": v.get("name"), "desc": v.get("desc"),
                         "still_url": f"/api/studio/series/{sid}/loc/{k}.jpg" if v.get("still") else None}
                        for k, v in sorted((sr.get("locs") or {}).items())]
@@ -202,7 +203,7 @@ def series_retry(sid):
     sr = _v2(sid)
     if engine.busy(engine.setup_job(sid)):
         return {"error": "กำลังทำงานอยู่"}, 409
-    if sr.get("stage") in ("pick", "ready", "cast"):
+    if sr.get("stage") in ("pick", "ready", "cast") and not engine.pending_looks(sr):
         engine.update(sid, lambda s: s.update(error=None, paused=None))
         return jsonify(_public(engine.load(sid)))
     engine.update(sid, lambda s: s.update(error=None, paused=None))
@@ -222,6 +223,8 @@ def series_cast_edit(sid, code):
     ch = {k: a[k].strip()[:400] for k in ("name", "role", "look", "voice") if isinstance(a.get(k), str) and a[k].strip()}
     if "look" in ch and engine.has_face(c) and ch["look"] != c.get("look"):
         return {"error": "ตัวละครนี้มีหน้าแล้ว กด 'ทำหน้าใหม่' ก่อนแก้หน้าตา"}, 409
+    # a look written in Thai is a hint: meta.ai writes the English one (a video prompt needs English)
+    hint = ch.pop("look") if "look" in ch and ch["look"] != c.get("look") and not parse._is_english(ch["look"]) else None
 
     def f(s):
         x = next(x for x in s["cast"] if x["code"] == code)
@@ -229,7 +232,18 @@ def series_cast_edit(sid, code):
         if "look" in ch:
             from .story import prompting
             x["look_short"] = prompting.look_short(ch["look"])
+            x.pop("look_hint", None)
+        if "voice" in ch:
+            x.pop("voice_auto", None)
+            x.pop("voice_hint", None)
+        if hint:
+            x.update(look="", look_hint=hint, look_pending=True)
+            x.pop("look_short", None)
+        elif x.get("look") and not x.get("voice_hint"):
+            x.pop("look_pending", None)
     engine.update(sid, f)
+    if hint:
+        _queue(sid, engine.setup_job(sid), 0)
     if c.get("model_id") and ("look" in ch or "name" in ch):
         try:
             import library
@@ -239,6 +253,32 @@ def series_cast_edit(sid, code):
         except Exception:
             pass
     return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/cast")
+def series_cast_add(sid):
+    """Add a character the bible left out (name, role, gender f/m, and optional look, voice, secret). A blank or
+    Thai look or voice is written by meta.ai's chat in the set-up job queued here (no video quota). No face is
+    made now: an episode that uses him makes it, or the faces button."""
+    sr = _v2(sid)
+    if sr.get("stage") not in ("cast", "faces", "ready"):
+        return {"error": "ทำไบเบิลให้เสร็จก่อน แล้วค่อยเพิ่มตัวละคร"}, 409
+    a = request.get_json(force=True, silent=True) or {}
+
+    def txt(k, n):
+        v = a.get(k)
+        return re.sub(r"\s+", " ", v).strip()[:n] if isinstance(v, str) else ""
+    name = txt("name", 40)
+    if not name:
+        return {"error": "ใส่ชื่อตัวละคร"}, 400
+    try:
+        c = engine.add_cast(sid, name, txt("role", 200), a.get("gender") if a.get("gender") in ("f", "m") else "",
+                            txt("look", 400), txt("voice", 200), txt("secret", 300))
+    except ValueError as e:
+        return {"error": str(e)}, 409
+    if c.get("look_pending"):
+        _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(dict(_public(engine.load(sid)), added=c["code"]))
 
 
 @bp.post("/api/studio/series/<sid>/faces")

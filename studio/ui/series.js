@@ -241,6 +241,7 @@ function body(s, refresh) {
   }
   if (s.stage === 'pitch' || s.stage === 'bible') return out;
   if (s.setup.busy && s.stage === 'faces') out.push(waitBox('กำลังทำหน้านักแสดงทีละคน', s.setup.log));
+  else if (s.setup.busy && (s.cast || []).some(c => c.look_pending)) out.push(waitBox('meta.ai กำลังเขียนหน้าตาของตัวละครใหม่', s.setup.log));
   out.push(castSection(s, refresh));
   if (s.stage === 'cast') {
     out.push(h('div', { class: 'acts ser-go' },
@@ -277,22 +278,32 @@ function pitches(s, refresh) {
       } }, 'ขอพล็อตใหม่ 3 แบบ')));
 }
 
+const MAX_CAST = 8;  // engine.MAX_CAST_ALL
+// a short tag of a server value: a field keeps what the user typed across polls only while the value it shows
+// is the same, so a look meta.ai has just written replaces the empty box it was waiting in
+const ver = t => { let x = 0; for (const ch of t || '') x = (x * 31 + ch.charCodeAt(0)) | 0; return (x >>> 0).toString(36); };
+
 function castSection(s, refresh) {
+  const canAdd = ['cast', 'faces', 'ready'].includes(s.stage) && (s.cast || []).length < MAX_CAST;
   return h('section', { class: 'make-sec' }, h('h2', null, 'นักแสดง'),
-    h('div', { class: 'cast-grid' }, ...(s.cast || []).map(c => castCard(s, c, refresh))));
+    h('div', { class: 'cast-grid' }, ...(s.cast || []).map(c => castCard(s, c, refresh)), canAdd ? addCastCard(s, refresh) : null));
 }
 
 function castCard(s, c, refresh) {
-  const look = h('textarea', { class: 'field', rows: 3, disabled: !!c.face_url, 'data-keep': 'look-' + c.code,
+  const look = h('textarea', { class: 'field', rows: 3, disabled: !!c.face_url, 'data-keep': `look-${c.code}-${ver(c.look)}`,
+    placeholder: c.look_pending ? 'meta.ai กำลังเขียนให้ (หรือใส่เองเป็นภาษาอังกฤษ)' : null,
     'aria-label': `หน้าตาของ ${c.name} (ภาษาอังกฤษ)` }, c.look || '');
-  const voice = h('input', { class: 'field', value: c.voice || '', 'data-keep': 'voice-' + c.code, 'aria-label': `น้ำเสียงของ ${c.name} (ภาษาอังกฤษ)` });
+  const voice = h('input', { class: 'field', value: c.voice || '', 'data-keep': `voice-${c.code}-${ver(c.voice)}`, 'aria-label': `น้ำเสียงของ ${c.name} (ภาษาอังกฤษ)` });
   const busy = (s.episodes || []).some(e => e.busy) || s.setup.busy;
+  const faceless = (s.cast || []).filter(x => !x.face_url);
   return h('article', { class: 'cast' },
     h('div', { class: 'cast-face' }, c.face_url ? h('img', { src: c.face_url + '?t=' + Date.now(), alt: c.name })
       : h('span', null, initial(c.name))),
     h('div', { class: 'cast-body' },
       h('b', null, c.name), h('span', { class: 'muted' }, [c.role, c.gender === 'f' ? 'หญิง' : c.gender === 'm' ? 'ชาย' : ''].filter(Boolean).join(' · ')),
       c.secret ? h('span', { class: 'small' }, `ความลับ: ${c.secret}`) : null,
+      c.look_pending ? h('span', { class: s.setup.busy ? 'ep-live small' : 'ser-note small' },
+        s.setup.busy ? 'meta.ai กำลังเขียนหน้าตาและน้ำเสียง' : 'รอ meta.ai เขียนหน้าตาและน้ำเสียง') : null,
       h('label', { class: 'small muted' }, 'หน้าตา (อังกฤษ)'), look,
       h('label', { class: 'small muted' }, 'น้ำเสียง (อังกฤษ)'), voice,
       h('div', { class: 'acts' },
@@ -306,7 +317,58 @@ function castCard(s, c, refresh) {
           if (!confirm(`ทำหน้า ${c.name} ใหม่? ใช้โควตา meta.ai 1 วิดีโอ และตอนต่อไปจะใช้หน้าใหม่`)) return;
           await post(`/api/studio/series/${s.id}/face/${c.code}/retake`, {}, 'กำลังทำหน้าใหม่');
           refresh();
-        } }, 'ทำหน้าใหม่') : null)));
+        } }, 'ทำหน้าใหม่') : null,
+        // a character added after the faces were made (the "สร้างหน้านักแสดง" button only shows before that)
+        !c.face_url && s.stage === 'ready' ? h('button', { type: 'button', class: 'btn', disabled: busy || c.look_pending || !c.look,
+          title: c.look_pending ? 'รอให้ meta.ai เขียนหน้าตาก่อน' : null, onclick: async () => {
+            const msg = faceless.length > 1
+              ? `ทำหน้าตัวละครที่ยังไม่มีหน้า ${faceless.length} คน (${faceless.map(x => x.name).join(', ')})? ใช้โควตา meta.ai คนละ 1 วิดีโอ`
+              : `ทำหน้า ${c.name}? ใช้โควตา meta.ai 1 วิดีโอ (ถ้ายังไม่ทำ ระบบจะทำให้เองตอนเริ่มตอนที่มี ${c.name})`;
+            if (!confirm(msg)) return;
+            await post(`/api/studio/series/${s.id}/faces`, {}, 'เริ่มทำหน้าแล้ว');
+            refresh();
+          } }, 'ทำหน้า') : null)));
+}
+
+// a character the bible left out (the fiancé an episode needs, say): name, role and gender are enough, meta.ai
+// writes the English look and voice (a Thai note in those boxes is passed to it as a hint)
+function addCastCard(s, refresh) {
+  const name = h('input', { class: 'field', maxlength: 40, 'data-keep': 'add-name', 'aria-label': 'ชื่อตัวละครใหม่', placeholder: 'ชื่อตัวละคร' });
+  const role = h('textarea', { class: 'field', rows: 2, maxlength: 200, 'data-keep': 'add-role', 'aria-label': 'บทบาทและนิสัย',
+    placeholder: 'บทบาทและนิสัย เช่น คู่หมั้นของนางเอก ภายนอกสุภาพ' });
+  const gender = h('select', { class: 'field', 'data-keep': 'add-gender', 'aria-label': 'เพศ' },
+    h('option', { value: '' }, 'เลือกเพศ'), h('option', { value: 'f' }, 'หญิง'), h('option', { value: 'm' }, 'ชาย'));
+  const secret = h('input', { class: 'field', maxlength: 300, 'data-keep': 'add-secret', 'aria-label': 'เป้าหมายและความลับ', placeholder: 'ไม่ใส่ก็ได้' });
+  const look = h('textarea', { class: 'field', rows: 2, maxlength: 400, 'data-keep': 'add-look', 'aria-label': 'หน้าตา',
+    placeholder: 'เว้นว่างไว้ ให้ meta.ai เขียนให้ (พิมพ์คำใบ้ภาษาไทยได้ เช่น ชุดสีขาว ยิ้มอ่อนโยน)' });
+  const voice = h('input', { class: 'field', maxlength: 200, 'data-keep': 'add-voice', 'aria-label': 'น้ำเสียง', placeholder: 'เว้นว่างไว้ ให้ meta.ai เขียนให้' });
+  const add = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+    if (!name.value.trim()) { toast('ใส่ชื่อตัวละคร', true); name.focus(); return; }
+    if (!gender.value) { toast('เลือกเพศของตัวละคร', true); gender.focus(); return; }
+    add.disabled = true;
+    const r = await post(`/api/studio/series/${s.id}/cast`, { name: name.value, role: role.value, gender: gender.value,
+      secret: secret.value, look: look.value, voice: voice.value });
+    add.disabled = false;
+    if (!r) return;
+    const c = (r.cast || []).find(x => x.code === r.added) || { name: name.value.trim() };
+    toast(c.look_pending ? `เพิ่ม ${c.name} แล้ว meta.ai กำลังเขียนหน้าตาและน้ำเสียง` : `เพิ่ม ${c.name} แล้ว`);
+    [name, role, gender, secret, look, voice].forEach(el => { el.value = ''; });
+    refresh();
+  } }, 'เพิ่มตัวละคร');
+  return h('article', { class: 'cast' },
+    h('div', { class: 'cast-face' }, h('span', { 'aria-hidden': 'true' }, '+')),
+    h('div', { class: 'cast-body' },
+      h('b', null, 'เพิ่มตัวละคร'),
+      h('span', { class: 'muted' }, 'ตัวละครที่เรื่องต้องใช้แต่ยังไม่มีในรายชื่อ หน้าของเขาจะทำตอนเริ่มตอนที่มีเขา หรือกด "ทำหน้า"'),
+      h('label', { class: 'small muted' }, 'ชื่อ'), name,
+      h('label', { class: 'small muted' }, 'บทบาท/นิสัย'), role,
+      h('label', { class: 'small muted' }, 'เพศ'), gender,
+      h('label', { class: 'small muted' }, 'เป้าหมายและความลับ'), secret,
+      h('details', { 'data-keep': 'add-more' }, h('summary', { class: 'small muted' }, 'หน้าตาและน้ำเสียง (ไม่ใส่ก็ได้)'),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' } },
+          h('label', { class: 'small muted' }, 'หน้าตา (อังกฤษ หรือคำใบ้ภาษาไทย)'), look,
+          h('label', { class: 'small muted' }, 'น้ำเสียง (อังกฤษ หรือคำใบ้ภาษาไทย)'), voice)),
+      h('div', { class: 'acts' }, add)));
 }
 
 function episodesSection(s, refresh) {
