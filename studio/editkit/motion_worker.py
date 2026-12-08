@@ -10,16 +10,34 @@ Animations are CSS/Web Animations: every animation is paused and set to the requ
 import glob, json, os, sys, time
 
 
-def _exe():
-    base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "ms-playwright")
-    for d in sorted(glob.glob(os.path.join(base, "chromium_headless_shell-*")), reverse=True):
-        p = os.path.join(d, "chrome-headless-shell-win64", "chrome-headless-shell.exe")
-        if os.path.exists(p):
-            return p
-    for d in sorted(glob.glob(os.path.join(base, "chromium-*")), reverse=True):
-        p = os.path.join(d, "chrome-win", "chrome.exe")
-        if os.path.exists(p):
-            return p
+def browser_dirs():
+    """Where to look for the browser, in order: AC_BROWSERS, the install's own `browsers` folder (next to app),
+    PLAYWRIGHT_BROWSERS_PATH, the per-user Playwright folder. The install's copy comes first because the per-user
+    folder may not exist for the server at all: a browser fetched from a sandboxed process (the Claude desktop
+    app) lands in that sandbox's private AppData, which the server outside it never sees (8 Dec 2026)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(here)))  # editkit -> studio -> app -> install
+    local = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    out = []
+    for d in (os.environ.get("AC_BROWSERS"), os.path.join(root, "browsers"), os.environ.get("PLAYWRIGHT_BROWSERS_PATH"),
+              os.path.join(local, "ms-playwright")):
+        if d and d not in out:
+            out.append(d)
+    return out
+
+
+def _exe(dirs=None):
+    dirs = [d for d in (dirs or browser_dirs()) if os.path.isdir(d)]
+    for base in dirs:
+        for d in sorted(glob.glob(os.path.join(base, "chromium_headless_shell-*")), reverse=True):
+            p = os.path.join(d, "chrome-headless-shell-win64", "chrome-headless-shell.exe")
+            if os.path.exists(p):
+                return p
+    for base in dirs:
+        for d in sorted(glob.glob(os.path.join(base, "chromium-*")), reverse=True):
+            p = os.path.join(d, "chrome-win", "chrome.exe")
+            if os.path.exists(p):
+                return p
     return None
 
 
@@ -68,8 +86,12 @@ def main():
             pass
     out = sys.stdout
     sys.stdout = sys.stderr  # nothing else may write to the protocol channel
+    exe = _exe()
+    if not exe:  # never let Playwright go looking for (or ask to download) a browser of its own
+        print("no headless browser for the cards (chromium_headless_shell-*) in: " + "; ".join(browser_dirs()),
+              file=sys.stderr, flush=True)
+        sys.exit(3)
     with sync_playwright() as p:
-        exe = _exe()
         b = p.chromium.launch(headless=True, executable_path=exe,
                               args=["--disable-gpu", "--font-render-hinting=none", "--disable-lcd-text",
                                     "--allow-file-access-from-files"])

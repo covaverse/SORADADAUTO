@@ -464,6 +464,27 @@ def _headless_shell():
 
 
 @unittest.skipUnless(_headless_shell(), "needs Playwright's headless shell")
+class BrowserLookup(unittest.TestCase):
+    """motion_worker finds the card browser in the install's own folder first (the server may see no other)."""
+
+    def test_install_folder_first_then_newest_build(self):
+        import tempfile
+        from studio.editkit import motion_worker as mw
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for base, build in ((a, "1248"), (b, "1255"), (a, "1200")):
+                d = os.path.join(base, f"chromium_headless_shell-{build}", "chrome-headless-shell-win64")
+                os.makedirs(d)
+                open(os.path.join(d, "chrome-headless-shell.exe"), "w").close()
+            self.assertIn("chromium_headless_shell-1248", mw._exe([a, b]))
+            self.assertIn("chromium_headless_shell-1255", mw._exe([os.path.join(a, "missing"), b]))
+            self.assertIsNone(mw._exe([os.path.join(a, "missing")]))
+
+    def test_install_folder_is_next_to_app(self):
+        from studio.editkit import motion_worker as mw
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(mw.__file__)))))
+        self.assertIn(os.path.join(root, "browsers"), mw.browser_dirs())
+
+
 class MotionWorkerThai(unittest.TestCase):
     """The worker's pipe is UTF-8 whatever the code page: on 8 Dec 2026 the live app (python -X utf8, which a child
     does not inherit) lost every card because the worker read Thai in cp1252 and died on the first 'ก'."""

@@ -108,7 +108,7 @@ class Worker:
                     self.p.stdin.flush()
                     line = self.q.get(timeout=timeout)
                     if line is None:
-                        raise RuntimeError("motion worker exited")
+                        raise RuntimeError("motion worker exited" + self._why())
                     res = json.loads(line)
                     if not res.get("ok"):
                         raise RuntimeError(res.get("error") or "motion worker error")
@@ -117,6 +117,18 @@ class Worker:
                     self.stop()
                     if attempt == 1:
                         raise RuntimeError(f"motion worker: {e}")
+
+    @staticmethod
+    def _why():
+        """The worker's last error line (its stderr goes to motion_worker.log), for the episode's error."""
+        try:
+            with open(os.path.join(CACHE, "motion_worker.log"), encoding="utf-8", errors="replace") as f:
+                lines = [ln.strip() for ln in f if ln.strip() and not ln.startswith((" ", "\t"))]
+        except OSError:
+            return ""
+        exc = [ln for ln in lines if re.match(r"[\w.]+(Error|Exception)\b|no headless browser", ln)]
+        lines = exc or [ln for ln in lines if ln[0] not in "~^║╔╚═"]
+        return f": {lines[-1][:240]}" if lines else ""
 
     def stop(self):
         if self.p:
