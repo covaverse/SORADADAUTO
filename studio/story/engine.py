@@ -266,7 +266,7 @@ def _series_step(sid, log):
 
     if st == "faces":
         for c in sr.get("cast") or []:
-            if not has_face(c):
+            if not has_face(c) or c.get("face_redo"):  # face_redo: the owner asked for a new face
                 p = _gate(sid, 0, log)
                 if p:
                     return p
@@ -493,6 +493,7 @@ def make_face(sid, code, log=print):
     def f(s):
         x = next(x for x in s["cast"] if x["code"] == code)
         x.update(model_id=mid, face=f"faces/{code}.jpg", face_t=info["t"], face_clip=os.path.basename(clip))
+        x.pop("face_redo", None)
     update(sid, f)
     return out
 

@@ -316,6 +316,41 @@ def series_faces(sid):
     return jsonify(_public(engine.load(sid)))
 
 
+@bp.post("/api/studio/series/<sid>/face/<code>/retake")
+def series_face_retake(sid, code):
+    """A new face for a character (one meta.ai video), e.g. when meta.ai will not animate the old one. The old photo
+    stays as faces/<code>-old-<time>.jpg; the character keeps its model id, so every shot made from now on (and
+    every retake) uses the new face. Not while the set-up or an episode of the series is running."""
+    sr = _v2(sid)
+    if not CODE_RE.match(code):
+        abort(404)
+    c = next((x for x in sr.get("cast") or [] if x["code"] == code), None)
+    if not c:
+        abort(404)
+    if sr.get("stage") not in engine.CAST_STAGES:
+        return {"error": "ทำไบเบิลให้เสร็จก่อน"}, 409
+    if not engine.has_face(c):
+        return {"error": f"{c['name']} ยังไม่มีหน้า ใช้ปุ่มสร้างหน้านักแสดงแทน"}, 409
+    jobs = [engine.setup_job(sid)] + [e["job"] for e in sr.get("episodes") or [] if e.get("job")]
+    if any(engine.busy(j) for j in jobs):
+        return {"error": "ซีรีส์นี้กำลังทำงานอยู่ รอให้เสร็จก่อนแล้วกดอีกครั้ง"}, 409
+    d = os.path.join(engine.sdir(sid), "faces")
+    kept = None
+    if os.path.exists(os.path.join(d, f"{code}.jpg")):
+        kept = f"{code}-old-{int(time.time())}.jpg"
+        shutil.copyfile(os.path.join(d, f"{code}.jpg"), os.path.join(d, kept))
+
+    def f(s):
+        x = next(x for x in s["cast"] if x["code"] == code)
+        x["face_redo"] = True
+        if kept:
+            x.setdefault("old_faces", []).append(f"faces/{kept}")
+        s.update(stage="faces", paused=None, error=None)
+    engine.update(sid, f)
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
 def _start_locs(sid, sr, codes):
     """Queue the set-up job's locs stage for these places (a place that failed is tried again)."""
     if sr.get("stage") not in engine.CAST_STAGES:
