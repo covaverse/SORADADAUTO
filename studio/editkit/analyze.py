@@ -471,9 +471,11 @@ def shot_refs(job_dir, ep, shot):
             if p and os.path.exists(p):
                 out.append(p)
                 break
+    # the place photo this shot attached (loc_ref: its plate, "" for none); older shots used locs/<loc>.jpg
     loc = shot.get("loc")
-    if loc and os.path.exists(os.path.join(job_dir, "locs", f"{loc}.jpg")):
-        out.append(os.path.join(job_dir, "locs", f"{loc}.jpg"))
+    ref = shot["loc_ref"] if "loc_ref" in shot else (f"{loc}.jpg" if loc else "")
+    if ref and os.path.basename(ref) == ref and os.path.exists(os.path.join(job_dir, "locs", ref)):
+        out.append(os.path.join(job_dir, "locs", ref))
     return out
 
 

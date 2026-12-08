@@ -4,10 +4,18 @@
 Series work (task n=0), by sr["stage"]:
   pitch   meta.ai's chat proposes three ideas for the genre                  -> pick   (the user chooses)
   bible   the chosen idea becomes a bible and a season outline (one chat)     -> cast   (the user reviews)
-  faces   each character's reference face, one meta.ai video per turn        -> ready
+  faces   each character's reference face, one meta.ai video per turn        -> locs (a new series) or ready
+  locs    each place's plates: one meta.ai clip of the empty place per turn   -> ready
 Episode n (task n>=1), by what jobs/<job>/episode.json already holds:
-  script (+ repair and doctor rounds in the same chat) -> faces of its characters -> shots, one per turn ->
-  retakes of shots that failed the QA (a few per episode) -> the edit in the series' look -> final.mp4 + cover
+  script (+ repair and doctor rounds in the same chat) -> faces of its characters -> plates of its places ->
+  shots, one per turn -> retakes of shots that failed the QA (a few per episode) -> the edit in the series' look
+  -> final.mp4 + cover
+
+A place's plates (make_loc) are three frames of one clip of the place with nobody in it, its camera moving from
+the entrance to one side and across to the other: the wide view and the two sides (a, b). A shot attaches the
+plate its camera sees: WIDE the wide one; any other camera the side behind its speaker, the first speaker at a
+place getting side a and the next side b (shot / reverse shot). A photo with a face in it is never attached: meta.ai
+copies the people it sees.
 
 Every meta.ai video asks quota.drama_allowed first; when it says no the episode is paused, and the ticker here
 queues it again once it may go on. Work a restart interrupted is listed in studio/data/running.json and queued again
@@ -24,7 +32,10 @@ DONE = "เสร็จ"
 LIMIT_RE = re.compile(r"reached your limit|quota limit|เต็มโควตา", re.I)
 REFUSED_RE = re.compile(r"ปฏิเสธ|can.t generate", re.I)
 RUNNING = os.path.join(DATA, "running.json")
-STAGES = ("pitch", "pick", "bible", "cast", "faces", "ready")
+STAGES = ("pitch", "pick", "bible", "cast", "faces", "locs", "ready")
+CAST_STAGES = ("cast", "faces", "locs", "ready")  # the bible is written: characters can be added, faces made
+PLATE_TRIES = 2  # a place clip with people in it is made once more with the no-people wording spelled out
+PLATE_TH = {"wide": "ภาพกว้าง", "a": "มุม ก", "b": "มุม ข"}
 _lock = threading.RLock()
 
 
@@ -202,9 +213,9 @@ def _series_step(sid, log):
     raw = os.path.join(sdir(sid), "raw")
     st = sr.get("stage") or "pitch"
     mark(sid, 0, error=None, paused=None)
-    if st in ("cast", "faces", "ready") and pending_looks(sr):
+    if st in CAST_STAGES and pending_looks(sr):
         write_looks(sid, log)
-        return {"_next": True, "stage": "faces"} if st == "faces" else {"stage": st}
+        return {"_next": True, "stage": st} if st in ("faces", "locs") else {"stage": st}
     if st == "pitch":
         log(f"meta.ai เสนอพล็อตแนว {gn['label']}")
         txt = writers.chat(raw, log).ask(prompts.pitch(gn, sr.get("idea") or ""), "PITCH_END", 240, "pitch")
@@ -266,15 +277,37 @@ def _series_step(sid, log):
                         return pause(sid, 0, "โควตา meta.ai ของวันนี้เต็ม", log)
                     raise
                 return {"_next": True, "stage": f"face {c['code']}"}
-        sr = mark(sid, 0, stage="ready")
-        log("นักแสดงครบแล้ว พร้อมทำตอนที่ 1")
-        if sr.get("auto") and not sr.get("episodes"):
-            job, n = add_episode(sid)
-            q = g("_drama_queue")
-            if q:
-                q(sid, job, n)
-        return {"stage": "ready"}
+        # a new series goes on to its places' plates; one with episodes already (a face added later) is ready, and
+        # its episodes make the plates of the places they use, unless the owner asked for the plates meanwhile
+        if (sr.get("episodes") or sr.get("locs_pass")) and not sr.get("locs_wanted"):
+            log("นักแสดงครบแล้ว")
+            return _ready(sid, log)
+        mark(sid, 0, stage="locs")
+        log("นักแสดงครบแล้ว ทำภาพฉากต่อ")
+        st = "locs"
+    if st == "locs":
+        sr = load(sid)
+        for code in loc_codes(sr):
+            if needs_plates(sr["locs"][code]):
+                p = _gate(sid, 0, log)
+                if p:
+                    return p
+                return _make_loc_unit(sid, 0, code, log) or {"_next": True, "stage": f"loc {code}"}
+        mark(sid, 0, locs_pass=round(time.time()), locs_wanted=None)
+        log("ภาพฉากครบแล้ว")
+        return _ready(sid, log)
     return {"stage": st}
+
+
+def _ready(sid, log):
+    sr = mark(sid, 0, stage="ready")
+    log("พร้อมทำตอนที่ 1" if not sr.get("episodes") else "พร้อมทำตอนต่อไป")
+    if sr.get("auto") and not sr.get("episodes"):
+        job, n = add_episode(sid)
+        q = g("_drama_queue")
+        if q:
+            q(sid, job, n)
+    return {"stage": "ready"}
 
 
 # ---------- characters added after the bible ----------
@@ -522,7 +555,14 @@ def _episode_step(job_dir, sid, n, a, log):
                     return pause(sid, n, "โควตา meta.ai ของวันนี้เต็ม", log)
                 raise
             return {"_next": True, "stage": "face"}
+    # the plates of the places the shots still to make stand in (one the script added has none yet)
     sr = load(sid)
+    for code in dict.fromkeys(s.get("loc") for s in ep["shots"] if s.get("loc") and not _clip_ok(job_dir, s)):
+        if needs_plates((sr.get("locs") or {}).get(code)):
+            p = _gate(sid, n, log)
+            if p:
+                return p
+            return _make_loc_unit(sid, n, code, log) or {"_next": True, "stage": f"loc {code}"}
     ep["cast"] = cast_for_ep(sr)
     total = len(ep["shots"])
     for k, s in enumerate(ep["shots"]):
@@ -608,18 +648,176 @@ def _loc_still(sid, loc):
     return p if os.path.exists(p) else None
 
 
+# ---------- places: plates ----------
+def series_file(sid, rel):
+    """A file a series refers to (relative to series/<sid>/), or None for a missing one or one outside it."""
+    if not rel or not isinstance(rel, str):
+        return None
+    base = os.path.normpath(sdir(sid))
+    p = os.path.normpath(os.path.join(base, rel))
+    return p if p.startswith(base + os.sep) and os.path.isfile(p) else None
+
+
+def loc_codes(sr):
+    """The series' places in order: L1, L2, ... L10."""
+    return sorted(sr.get("locs") or {}, key=lambda c: (int(re.sub(r"\D", "", c) or 0), c))
+
+
+def _plates_score(pl):
+    """Lower is better: plates missing first, then how much of them is faces."""
+    return (len(faces.PLATES) - len(pl or {}), round(sum(float(x.get("faces") or 0) for x in (pl or {}).values()), 4))
+
+
+def needs_plates(loc):
+    """Does this place still want a plates clip? Not after an error (the owner retries), nor after PLATE_TRIES clips;
+    yes when it has none, when the owner asked for new ones, or when its plates miss a side or show people."""
+    if not loc or loc.get("plate_error"):
+        return False
+    if loc.get("plate_redo"):
+        return True
+    if int(loc.get("plate_tries") or 0) >= PLATE_TRIES:
+        return False
+    pl = loc.get("plates") or {}
+    return not pl or _plates_score(pl)[0] > 0 or bool(loc.get("people_in_plate"))
+
+
+def make_loc(sid, code, log=print):
+    """One meta.ai clip of the empty place -> its plates in series/<sid>/locs/<code>/{wide,a,b}.jpg, the clip kept
+    beside them. The new plates replace the old ones when the owner asked for new ones or when they are better
+    (fewer missing, less face); people_in_plate flags plates that still show a face."""
+    sr = load(sid)
+    gn = genres.get(sr["genre"])
+    loc = (sr.get("locs") or {}).get(code)
+    if not loc:
+        raise RuntimeError(f"ไม่มีสถานที่ {code} ในเรื่องนี้")
+    tries = int(loc.get("plate_tries") or 0)
+    strong = bool(loc.get("people_in_plate")) and not loc.get("plate_redo")
+    d = os.path.join(sdir(sid), "locs", code)
+    tmp = os.path.join(d, "new")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp, exist_ok=True)
+    log(f"ทำภาพฉาก {loc.get('name') or code}" + (" (ย้ำว่าห้ามมีคนในภาพ)" if strong else ""))
+    quota._T.face = True  # counted with the faces: set-up work, not a shot of an episode
+    try:
+        clip = writers.video(prompting.place_prompt(loc, sr.get("style2") or gn["style"], gn.get("era"), strong=strong),
+                             d, None, log)
+    finally:
+        quota._T.face = False
+    got = faces.plates(clip, tmp)
+    new = {k: {"file": f"locs/{code}/{k}.jpg", "t": v["t"], "faces": v["face_area"]} for k, v in got.items()}
+    old = {k: v for k, v in (loc.get("plates") or {}).items() if series_file(sid, v.get("file"))}
+    keep = bool(new) and (loc.get("plate_redo") or not old or _plates_score(new) < _plates_score(old))
+    if keep:
+        for k in faces.PLATES:
+            dst = os.path.join(d, f"{k}.jpg")
+            if k in got:
+                os.replace(os.path.join(tmp, f"{k}.jpg"), dst)
+            elif os.path.exists(dst):
+                os.remove(dst)
+        prev = series_file(sid, loc.get("plate_clip"))
+        if prev and os.path.abspath(prev) != os.path.abspath(clip):
+            os.remove(prev)
+    else:
+        os.remove(clip)
+    shutil.rmtree(tmp, ignore_errors=True)
+    kept = new if keep else old
+    people = any(float(x.get("faces") or 0) > faces.EMPTY_AREA for x in kept.values())
+
+    def f(s):
+        x = s["locs"][code]
+        if keep:
+            x.update(plates=kept, plate_clip=f"locs/{code}/{os.path.basename(clip)}", plate_t=round(time.time()))
+        x.update(people_in_plate=people or None, plate_tries=tries + 1, plate_error=None)
+        x.pop("plate_redo", None)
+    update(sid, f)
+    if not new:
+        log(f"อ่านภาพจากคลิปฉาก {loc.get('name') or code} ไม่ได้")
+    elif people:
+        log(f"ภาพฉาก {loc.get('name') or code} ยังมีคนติดมา" + (" จะลองอีกครั้ง" if tries + 1 < PLATE_TRIES else ""))
+    else:
+        log(f"ได้ภาพฉาก {loc.get('name') or code} ครบ {len(kept)} มุม" + ("" if keep else " (ใช้ชุดเดิมที่ดีกว่า)"))
+    return kept
+
+
+def _make_loc_unit(sid, n, code, log):
+    """make_loc as one unit of the set-up (n=0) or of episode n: None when it is done, the paused result when the
+    daily limit is hit. Any other meta.ai failure is kept on the place (plate_error) and the work goes on: its
+    shots are made without a place photo until the owner retries."""
+    if n:
+        mark(sid, n, status=f"ทำภาพฉาก {code}")
+    try:
+        make_loc(sid, code, log)
+    except (RuntimeError, OSError) as e:
+        if LIMIT_RE.search(str(e)):
+            return pause(sid, n, "โควตา meta.ai ของวันนี้เต็ม", log)
+        log(f"ทำภาพฉาก {code} ไม่สำเร็จ ข้ามไปก่อน: {e}")
+        update(sid, lambda s: s["locs"][code].update(plate_error=str(e)[:200]))
+    return None
+
+
+def clear_plate_errors(sid):
+    """A retry (of the set-up or an episode) tries the places that failed again."""
+    def f(s):
+        for x in (s.get("locs") or {}).values():
+            x.pop("plate_error", None)
+    return update(sid, f)
+
+
+def plate_sides(shots):
+    """The plate each shot of an episode attaches: a WIDE shot the wide one; any other camera the side of the place
+    behind its speaker. At each place the first speaker gets side a, the next b, the third a again, and a speaker
+    keeps his side for the episode (shot / reverse shot: the camera on A sees one side, on B the other)."""
+    seen, out = {}, []
+    for s in shots:
+        loc, who = s.get("loc") or "", s.get("who")
+        if not loc:
+            out.append(None)
+            continue
+        order = seen.setdefault(loc, [])
+        if who not in order:
+            order.append(who)
+        out.append("wide" if (s.get("cam") or "").upper() == "WIDE" else "ab"[order.index(who) % 2])
+    return out
+
+
+def loc_photo(sid, code, side=None):
+    """(path, plate) of the place photo a shot attaches, or (None, None). The plates first: the side the camera sees,
+    then the other side, then the wide view (a WIDE shot: the wide view first); a plate with a face in it is
+    skipped. A place without plates attaches its older still only when no face shows in it."""
+    if not code:
+        return None, None
+    loc = (load(sid).get("locs") or {}).get(code) or {}
+    pl = loc.get("plates") or {}
+    order = ["wide", "a", "b"] if side in (None, "wide") else [side, "b" if side == "a" else "a", "wide"]
+    for name in order:
+        x = pl.get(name)
+        p = series_file(sid, x.get("file")) if x else None
+        if p and float(x.get("faces") or 0) <= faces.EMPTY_AREA:
+            return p, name
+    still = _loc_still(sid, code)
+    if still:
+        area = loc.get("still_faces")
+        if area is None:
+            area = faces.face_area(still)
+            update(sid, lambda s: (s.get("locs") or {}).get(code, {}).__setitem__("still_faces", area))
+        if area <= faces.EMPTY_AREA:
+            return still, None
+    return None, None
+
+
 def make_shot(job_dir, sid, ep, k, log, safe=False):
     sr = load(sid)
     gn = genres.get(sr["genre"])
     s = ep["shots"][k]
     by = {c["code"]: c for c in sr["cast"]}
     loc = s.get("loc") or ""
-    still = _loc_still(sid, loc)
+    photo, plate = loc_photo(sid, loc, plate_sides(ep["shots"])[k])
     pr = prompting.shot_prompt(s, sr["cast"], sr.get("style2") or gn["style"], sr.get("locs") or {},
-                               loc_photo=bool(still), voice_for=lambda c: genres.voice_for(gn, c.get("role"), c.get("gender")),
-                               era=gn.get("era"), safe=safe)
-    photos = [face_ref(by[x]) for x in pr["photos"]] + ([still] if pr["loc_photo"] else [])
-    log(f"ช็อต {k + 1}/{len(ep['shots'])}: {by[s['who']]['name']} ({s.get('cam')}/{s.get('beat')}, prompt {pr['len']} ตัวอักษร)")
+                               loc_photo=bool(photo), voice_for=lambda c: genres.voice_for(gn, c.get("role"), c.get("gender")),
+                               era=gn.get("era"), safe=safe, plate=plate)
+    photos = [face_ref(by[x]) for x in pr["photos"]] + ([photo] if pr["loc_photo"] else [])
+    log(f"ช็อต {k + 1}/{len(ep['shots'])}: {by[s['who']]['name']} ({s.get('cam')}/{s.get('beat')}"
+        + (f", ฉาก {loc} {PLATE_TH.get(plate, 'ภาพเดิม')}" if pr["loc_photo"] else "") + f", prompt {pr['len']} ตัวอักษร)")
     try:
         clip = writers.video(pr["text"], os.path.join(job_dir, "clips"), photos, log)
     except RuntimeError as e:
@@ -630,18 +828,23 @@ def make_shot(job_dir, sid, ep, k, log, safe=False):
     s["clip"] = os.path.basename(clip)
     s["prompt"] = {"len": pr["len"], "bytes": pr["bytes"], "levels": pr["levels"], "safe": safe}
     s.setdefault("takes", []).append({"clip": s["clip"], "t": round(time.time()), "len": pr["len"]})
+    s["plate"] = plate if pr["loc_photo"] else None
     if loc:
-        if not still:  # the first shot at a place gives the series its still: the frame with the fewest faces
+        here = (load(sid).get("locs") or {}).get(loc) or {}
+        if not here.get("plates") and not _loc_still(sid, loc):
+            # a place without plates (they failed) keeps the frame of its first shot with the fewest faces; it is
+            # attached later only if no face shows in it
             d = os.path.join(sdir(sid), "locs")
             os.makedirs(d, exist_ok=True)
-            out = os.path.join(d, f"{loc}.jpg")
-            if faces.emptiest(clip, out):
+            info = faces.emptiest(clip, os.path.join(d, f"{loc}.jpg"))
+            if info:
                 update(sid, lambda x: x.setdefault("locs", {}).setdefault(loc, {"name": loc, "desc": ""})
-                       .__setitem__("still", f"locs/{loc}.jpg"))
-                still = out
-        if still:  # the analysis compares shot heads with the photos attached: keep a copy beside the clips
+                       .update(still=f"locs/{loc}.jpg", still_faces=info["face_area"]))
+        # the analysis compares shot heads with the photos attached: keep a copy of this shot's beside the clips
+        s["loc_ref"] = (f"{loc}-{plate}.jpg" if plate else f"{loc}.jpg") if pr["loc_photo"] else ""
+        if s["loc_ref"]:
             os.makedirs(os.path.join(job_dir, "locs"), exist_ok=True)
-            shutil.copyfile(still, os.path.join(job_dir, "locs", f"{loc}.jpg"))
+            shutil.copyfile(photo, os.path.join(job_dir, "locs", s["loc_ref"]))
     return clip
 
 
@@ -771,7 +974,7 @@ def resume_interrupted():
 
 
 def resume_paused():
-    """Paused episodes (and a paused cast set-up) go on once the quota policy allows a shot again."""
+    """Paused episodes (and a paused set-up making faces or plates) go on once the quota policy allows a video."""
     out = []
     ok, _ = quota.drama_allowed(1)
     if not ok:
@@ -788,7 +991,7 @@ def resume_paused():
             continue
         if sr.get("engine") != 2:
             continue
-        if sr.get("paused") and sr.get("stage") == "faces" and not busy(setup_job(sr["id"])):
+        if sr.get("paused") and sr.get("stage") in ("faces", "locs") and not busy(setup_job(sr["id"])):
             mark(sr["id"], 0, paused=None)
             queue(sr["id"], setup_job(sr["id"]), 0)
             out.append(setup_job(sr["id"]))
@@ -814,7 +1017,7 @@ def resume_looks():
             sr = load(fn[:-5])
         except (OSError, ValueError):
             continue
-        if sr.get("engine") != 2 or sr.get("error") or sr.get("stage") not in ("cast", "faces", "ready"):
+        if sr.get("engine") != 2 or sr.get("error") or sr.get("stage") not in CAST_STAGES:
             continue
         job = setup_job(sr["id"])
         if pending_looks(sr) and not busy(job):

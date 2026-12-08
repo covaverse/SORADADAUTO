@@ -13,7 +13,8 @@ SID_RE = re.compile(r"^[\w-]{1,80}$")
 CODE_RE = re.compile(r"^[A-Z]$")
 LOC_RE = re.compile(r"^L\d{1,2}$")
 STAGE_TH = {"pitch": "กำลังคิดพล็อต", "pick": "เลือกพล็อต", "bible": "กำลังเขียนไบเบิล", "cast": "ตรวจตัวละคร",
-            "faces": "กำลังทำหน้านักแสดง", "ready": "พร้อมทำตอน"}
+            "faces": "กำลังทำหน้านักแสดง", "locs": "กำลังทำภาพฉาก", "ready": "พร้อมทำตอน"}
+PLATE_RE = re.compile(r"^(wide|a|b)$")
 
 
 def _sr(sid):
@@ -81,6 +82,20 @@ def _face_url(sid, c):
     return f"/api/studio/series/{sid}/face/{c['code']}.jpg" if c.get("model_id") and engine.has_face(c) else None
 
 
+def _loc_public(sid, k, v):
+    """A place for the Series page: its plates (wide, a, b) or the older still, and where its plates stand."""
+    ver = int(v.get("plate_t") or 0)
+    plates = [{"name": p, "url": f"/api/studio/series/{sid}/loc/{k}/{p}.jpg?v={ver}",
+               "people": float(x.get("faces") or 0) > engine.faces.EMPTY_AREA}
+              for p in engine.faces.PLATES for x in [(v.get("plates") or {}).get(p)]
+              if x and engine.series_file(sid, x.get("file"))]
+    return {"code": k, "name": v.get("name"), "desc": v.get("desc"), "plates": plates,
+            "still_url": plates[0]["url"] if plates else (f"/api/studio/series/{sid}/loc/{k}.jpg" if v.get("still") else None),
+            "people": bool(v.get("people_in_plate")), "error": v.get("plate_error"), "redo": bool(v.get("plate_redo")),
+            "tries": int(v.get("plate_tries") or 0), "needs": engine.needs_plates(v),
+            "clip_url": f"/api/studio/series/{sid}/loc/{k}/clip.mp4?v={ver}" if engine.series_file(sid, v.get("plate_clip")) else None}
+
+
 def _public(sr, full=True):
     sid = sr["id"]
     v2 = sr.get("engine") == 2
@@ -121,9 +136,8 @@ def _public(sr, full=True):
         out["cast"] = [dict({k: c.get(k) for k in ("code", "name", "role", "gender", "secret", "look", "voice")},
                             face_url=_face_url(sid, c), look_pending=bool(c.get("look_pending")))
                        for c in sr.get("cast") or []]
-        out["locs"] = [{"code": k, "name": v.get("name"), "desc": v.get("desc"),
-                        "still_url": f"/api/studio/series/{sid}/loc/{k}.jpg" if v.get("still") else None}
-                       for k, v in sorted((sr.get("locs") or {}).items())]
+        locs = {k: v for k, v in (sr.get("locs") or {}).items() if isinstance(v, dict)}
+        out["locs"] = [_loc_public(sid, k, locs[k]) for k in engine.loc_codes({"locs": locs})]
     return out
 
 
@@ -213,6 +227,7 @@ def series_retry(sid):
     sr = _v2(sid)
     if engine.busy(engine.setup_job(sid)):
         return {"error": "กำลังทำงานอยู่"}, 409
+    engine.clear_plate_errors(sid)
     if sr.get("stage") in ("pick", "ready", "cast") and not engine.pending_looks(sr):
         engine.update(sid, lambda s: s.update(error=None, paused=None))
         return jsonify(_public(engine.load(sid)))
@@ -271,7 +286,7 @@ def series_cast_add(sid):
     Thai look or voice is written by meta.ai's chat in the set-up job queued here (no video quota). No face is
     made now: an episode that uses him makes it, or the faces button."""
     sr = _v2(sid)
-    if sr.get("stage") not in ("cast", "faces", "ready"):
+    if sr.get("stage") not in engine.CAST_STAGES:
         return {"error": "ทำไบเบิลให้เสร็จก่อน แล้วค่อยเพิ่มตัวละคร"}, 409
     a = request.get_json(force=True, silent=True) or {}
 
@@ -294,30 +309,62 @@ def series_cast_add(sid):
 @bp.post("/api/studio/series/<sid>/faces")
 def series_faces(sid):
     sr = _v2(sid)
-    if sr.get("stage") not in ("cast", "faces", "ready"):
+    if sr.get("stage") not in engine.CAST_STAGES:
         return {"error": "ทำไบเบิลให้เสร็จก่อน"}, 409
     engine.update(sid, lambda s: s.update(stage="faces", paused=None, error=None))
     _queue(sid, engine.setup_job(sid), 0)
     return jsonify(_public(engine.load(sid)))
 
 
-@bp.post("/api/studio/series/<sid>/face/<code>/retake")
-def series_face_retake(sid, code):
+def _start_locs(sid, sr, codes):
+    """Queue the set-up job's locs stage for these places (a place that failed is tried again)."""
+    if sr.get("stage") not in engine.CAST_STAGES:
+        return {"error": "ทำไบเบิลให้เสร็จก่อน"}, 409
+    if engine.busy(engine.setup_job(sid)) and sr.get("stage") not in ("faces", "locs"):
+        return {"error": "กำลังทำงานอยู่ รอสักครู่แล้วกดอีกครั้ง"}, 409
+
+    def f(s):
+        for c in codes:
+            x = (s.get("locs") or {}).get(c)
+            if x:
+                x.pop("plate_error", None)
+                if not x.get("plates"):
+                    x.pop("plate_tries", None)  # nothing came out of the earlier tries: start again
+    sr = engine.update(sid, f)
+    if not any(engine.needs_plates((sr.get("locs") or {}).get(c)) for c in codes):
+        return {"error": "ทุกสถานที่มีภาพฉากแล้ว"}, 409
+
+    def go(s):
+        s.update(paused=None, error=None, locs_wanted=True)
+        if s.get("stage") != "faces":  # the faces go on to the plates by themselves (locs_wanted)
+            s["stage"] = "locs"
+    engine.update(sid, go)
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/locs")
+def series_locs(sid):
+    """Make the plates the places still need ({codes: [...]} limits it to those): one meta.ai video per place, two
+    when the first still shows someone."""
     sr = _v2(sid)
-    if not CODE_RE.match(code):
-        abort(404)
-    c = next((x for x in sr.get("cast") or [] if x["code"] == code), None)
-    if not c:
+    a = request.get_json(force=True, silent=True) or {}
+    codes = [c for c in a.get("codes") or [] if isinstance(c, str) and c in (sr.get("locs") or {})]
+    return _start_locs(sid, sr, codes or engine.loc_codes(sr))
+
+
+@bp.post("/api/studio/series/<sid>/loc/<loc>/retake")
+def series_loc_retake(sid, loc):
+    """New plates for one place: its next clip replaces the old plates even if they looked fine."""
+    sr = _v2(sid)
+    if not LOC_RE.match(loc) or loc not in (sr.get("locs") or {}):
         abort(404)
     if any(_task_of(e["job"])["busy"] for e in sr.get("episodes") or []):
         return {"error": "รอให้ตอนที่กำลังทำเสร็จก่อน"}, 409
-    if c.get("model_id"):
-        import library
-        m = library.get("model", int(c["model_id"]))
-        if m:
-            library.save("model", {**m, "photo": ""})
-    engine.update(sid, lambda s: next(x for x in s["cast"] if x["code"] == code).update(face=None))
-    return series_faces(sid)
+    if sr.get("stage") not in engine.CAST_STAGES:
+        return {"error": "ทำไบเบิลให้เสร็จก่อน"}, 409
+    engine.update(sid, lambda s: s["locs"][loc].update(plate_redo=True, plate_tries=0, plate_error=None))
+    return _start_locs(sid, engine.load(sid), [loc])
 
 
 # ---------- episodes ----------
@@ -348,6 +395,7 @@ def series_resume(sid, n):
     e = _ep(sr, n)
     if e.get("status") == engine.DONE:
         return {"error": "ตอนนี้เสร็จแล้ว"}, 409
+    engine.clear_plate_errors(sid)
     engine.mark(sid, n, paused=None, error=None, status="รอคิว")
     tid = _queue(sid, e["job"], n)
     return jsonify({"task": tid, "series": _public(engine.load(sid))})
@@ -378,7 +426,7 @@ def series_episode_get(sid, n):
     for k, s in enumerate(ep.get("shots") or []):
         has = bool(s.get("clip")) and os.path.exists(os.path.join(d, "clips", s["clip"]))
         shots.append({"k": k, "n": s.get("n") or k + 1, "who": s.get("who"), "line": s.get("line"), "cam": s.get("cam"),
-                      "beat": s.get("beat"), "loc": s.get("loc"), "emo": s.get("emo"), "kw": s.get("kw"),
+                      "beat": s.get("beat"), "loc": s.get("loc"), "plate": s.get("plate"), "emo": s.get("emo"), "kw": s.get("kw"),
                       "sfx": s.get("sfx"), "action": s.get("action"), "qa": s.get("qa"),
                       "takes": len(s.get("takes") or []), "prompt": s.get("prompt"), "has_clip": has,
                       "thumb": f"/api/studio/series/{sid}/ep/{n}/shot/{k}.jpg" if has else None,
@@ -536,6 +584,26 @@ def series_loc(sid, loc):
     if not LOC_RE.match(loc):
         abort(404)
     return _send(os.path.join(engine.sdir(sid), "locs", f"{loc}.jpg"), "image/jpeg")
+
+
+def _loc_of(sid, loc):
+    sr = _sr(sid)
+    if not LOC_RE.match(loc):
+        abort(404)
+    return (sr.get("locs") or {}).get(loc) or abort(404)
+
+
+@bp.get("/api/studio/series/<sid>/loc/<loc>/<plate>.jpg")
+def series_loc_plate(sid, loc, plate):
+    x = _loc_of(sid, loc)
+    if not PLATE_RE.match(plate):
+        abort(404)
+    return _send(engine.series_file(sid, ((x.get("plates") or {}).get(plate) or {}).get("file")), "image/jpeg")
+
+
+@bp.get("/api/studio/series/<sid>/loc/<loc>/clip.mp4")
+def series_loc_clip(sid, loc):
+    return _send(engine.series_file(sid, _loc_of(sid, loc).get("plate_clip")), "video/mp4")
 
 
 @bp.get("/api/studio/series/<sid>/ep/<int:n>/cover.jpg")

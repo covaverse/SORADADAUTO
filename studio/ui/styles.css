@@ -412,10 +412,19 @@ a { color: inherit; }
 .ser-bible h3 { margin: 22px 0 8px; font: 700 var(--t-m)/1.4 var(--font); }
 .ser-bible ul { margin: 0; padding-left: 20px; font-size: var(--t-s); display: flex; flex-direction: column; gap: 4px; max-width: 80ch; }
 .ser-logline { margin: 8px 0 0; font: 700 var(--t-l)/1.6 var(--font-drama); max-width: 60ch; }
-.loc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 150px)); gap: 14px; }
-.loc { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.loc img, .loc-none { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-m); background: var(--line); display: grid; place-items: center; color: var(--ink-3); }
-.loc figcaption { display: flex; flex-direction: column; font-size: var(--t-s); line-height: 1.4; }
+/* places: each one's plates (the empty place: wide view and its two sides) */
+.place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 12px; }
+.place { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: 14px; min-width: 0; }
+.place > b { font: 700 var(--t-m)/1.3 var(--font-drama); }
+.place-desc { margin: 0; font-size: var(--t-s); color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.plate { margin: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.plate a { display: block; border-radius: var(--r-s); }
+.plate img, .plate-none { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-s); background: var(--line); display: grid; place-items: center; color: var(--ink-3); font-size: var(--t-xs); }
+.plate figcaption { font-size: var(--t-xs); color: var(--ink-2); }
+.plate.people img { outline: 2px solid var(--warn); outline-offset: -2px; }
+.plate.people figcaption { color: var(--warn); }
+.place .acts { margin-top: 2px; }
 .table-wrap { overflow-x: auto; }
 .outline { border-collapse: collapse; font-size: var(--t-s); min-width: 640px; width: 100%; }
 .outline th { text-align: left; font-weight: 700; color: var(--ink-2); padding: 6px 10px; border-bottom: 1.5px solid var(--line-2); }

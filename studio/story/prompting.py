@@ -4,7 +4,10 @@ from the shortest of each, and parts are lengthened in order of importance while
 prefix) stays within LIMIT. Nothing is ever cut mid-word, and "realistic live-action" is always in it.
 
 The speech clause carries the character's voice, so the same character sounds the same in every shot:
-    {name} ({voice}) speaks Thai only, no subtitles, and says exactly: "..."."""
+    {name} ({voice}) speaks Thai only, no subtitles, and says exactly: "..."
+
+place_prompt is a place's plates clip: the empty place (the people a description or a style names are left out),
+the camera moving from the entrance to one side and across to the other."""
 import re
 
 LIMIT = 900
@@ -61,11 +64,25 @@ def sentence(x):
     return f"{x}." if x else ""
 
 
-def _place_variants(loc, photo_n):
+def _place_tail(photo_n, plate):
+    """How the attached place photo is meant: a plate is the empty place as this shot's camera sees it (the wide
+    view, or the side of the room behind the speaker); an older still may have had people in it."""
+    if not photo_n:
+        return ""
+    if plate == "wide":
+        return f" Photo {photo_n} = this empty place as the camera sees it: same room and light."
+    if plate in ("a", "b"):
+        return f" Photo {photo_n} = the empty place behind the speaker, as the camera sees it: same room and light."
+    if plate == "plate":  # the wide plate standing in for a side: the same place, not this camera's view
+        return f" Photo {photo_n} = this empty place: same room and light."
+    return f" Photo {photo_n} = this place: same setting and light, not its people."
+
+
+def _place_variants(loc, photo_n, plate=None):
     if not loc:
         return [""]
     name_en = loc.get("short") or words_upto(loc.get("desc", ""), 70)
-    tail = f" Photo {photo_n} = this place: same setting and light, not its people." if photo_n else ""
+    tail = _place_tail(photo_n, plate)
     return [f"Place: {sentence(name_en)}{tail}",
             f"Place: {sentence(words_upto(loc.get('desc', ''), 150))}{tail}",
             f"Place: {sentence(words_upto(loc.get('desc', ''), 240))}{tail}"]
@@ -92,9 +109,11 @@ def romanize(name):
     return name
 
 
-def shot_prompt(sh, cast, style, locs=None, loc_photo=False, voice_for=None, era="", safe=False, limit=LIMIT):
+def shot_prompt(sh, cast, style, locs=None, loc_photo=False, voice_for=None, era="", safe=False, limit=LIMIT,
+                plate=None):
     """sh: a SHOTS2 shot; cast: [{code, name, look, look_short, voice, gender, role}]; style: {short, long} (English);
-    locs: {L1: {name, desc}}; loc_photo: a still of the place is attached after the faces.
+    locs: {L1: {name, desc}}; loc_photo: a photo of the place is attached after the faces, plate: which one
+    (wide / a / b, or None for an older still).
     -> {text, len, bytes, photos: [codes in photo order], levels}."""
     by = {c["code"]: dict(c, name_en=romanize(c.get("name", c["code"]))) for c in cast}
     who = sh["who"]
@@ -118,7 +137,8 @@ def shot_prompt(sh, cast, style, locs=None, loc_photo=False, voice_for=None, era
     st_long = (style or {}).get("long") or st_short
     parts = {
         "open": [f"Vertical 9:16 {MUST} {st_short}.", f"Vertical 9:16 {MUST} {words_upto(st_long, 260)}."],
-        "place": _place_variants(loc, photo_n),
+        "place": _place_variants(loc, photo_n, plate if plate != "wide" or (sh.get("cam") or "").upper() == "WIDE"
+                                 else "plate"),
         "cam": [f"Camera: {CAMS.get(sh.get('cam') or '', CAMS['MCU'])}."],
         "act": acts,
         "only": ["", "Only this one person in frame."] if len(inframe) == 1 else [""],
@@ -165,3 +185,39 @@ def face_prompt(c, style, era=""):
     if era == "ancient":
         t += ", no modern objects"
     return t
+
+
+# the people a bible puts in a place ("crowd standing in rows for judgment") and the clothes a style names
+# ("rich silk hanfu"): either would put someone in the empty place's clip
+_PEOPLE = re.compile(r"\b(crowds?|crowded|people|persons?|figures?|guards?|servants?|maids?|soldiers?|courtiers?|"
+                     r"officials?|ministers?|eunuchs?|attendants?|guests?|villagers?|monks?|nuns?|men|women|man|woman|"
+                     r"girls?|boys?|child|children|kids?|babies|baby|audience|onlookers?|spectators?|someone|anyone|"
+                     r"lovers?|customers?|workers?|students?|patients?|passers-by|pedestrians?)\b", re.I)
+
+
+def empty_desc(text, clothes=False):
+    """A description without its comma (or semicolon) parts that put people in it; clothes=True also drops the
+    parts naming clothing (a style's "rich silk hanfu")."""
+    keep = [c.strip() for c in re.split(r"[,;]", text or "") if c.strip()
+            and not _PEOPLE.search(c) and not (clothes and _OUTFIT.search(c))]
+    return ", ".join(keep)
+
+
+PLACE_CAM = ("Camera: one slow steady move that reveals the whole place: it starts wide from the entrance, glides in, "
+             "turns to one side, then pans across to the opposite side.")
+
+
+def place_prompt(loc, style, era="", strong=False, limit=LIMIT):
+    """A place's plates clip: the empty place, no one in it, the camera moving through it so that its first third
+    shows the whole place and its middle and last thirds the two sides (faces.plates takes a frame from each).
+    strong: the first clip still showed people, so the no-people wording is spelled out."""
+    # the style's first part names the genre; the rest ("candlelit manor") would fight the place's own light
+    st = (empty_desc((style or {}).get("short") or "", clothes=True).split(",")[0].strip()) or "cinematic drama"
+    head = f"Vertical 9:16 {MUST} establishing shot of an empty place with no people, for a {st}."
+    empty = ("Completely empty the whole time: no person, no face, no hands, no silhouette, no shadow or reflection "
+             "of anyone." if strong else "Nobody in the frame at any moment.")
+    tail = "Sharp focus, no text" + (", no modern objects." if era == "ancient" else ".")
+    desc = empty_desc((loc or {}).get("desc", "")) or (loc or {}).get("short") or ""
+    fixed = len(PREFIX) + len(" ".join([head, "Place: .", PLACE_CAM, empty, tail])) + 1
+    place = sentence(words_upto(desc, max(0, min(320, limit - fixed))))
+    return " ".join(x for x in (head, f"Place: {place}" if place else "", PLACE_CAM, empty, tail) if x)

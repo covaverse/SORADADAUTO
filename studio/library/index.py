@@ -2,7 +2,7 @@
 
   works       finished batch clips (the file that gets posted, with its active look), drama episodes
   characters  presenters/hands/drama cast photos (the app's models) and series cast faces
-  scenes      series locations (story engine v2 keeps a still per place)
+  scenes      series locations (story engine v2: each place's plates, the wide view and its two sides)
   hooks       the headline each finished clip used, on that clip's cover
 
 Items carry ids only; files are found again from the id on the server (thumb/media routes), never from a path
@@ -20,6 +20,7 @@ _dur = {}
 P_STATE = {"โพสต์แล้ว": "posted", "เช็กในเพจ": "posted", "ตั้งเวลาแล้ว": "sched", "รอโพสต์": "wait",
            "ทดสอบผ่าน": "wait", "ไม่สำเร็จ": "fail"}
 STATE_TH = {"posted": "โพสต์แล้ว", "sched": "ตั้งเวลาแล้ว", "wait": "รอโพสต์", "fail": "โพสต์ไม่สำเร็จ", "none": "ยังไม่โพสต์"}
+PLATE_TH = {"wide": "ภาพกว้าง", "a": "มุม ก", "b": "มุม ข"}
 
 
 def mp4_duration(path):
@@ -260,10 +261,19 @@ def build():
                      "title": c.get("name") or f"ตัวละคร {k + 1}", "creator": name, "status": "none", "status_th": "",
                      "t": os.path.getmtime(p), "series": sid}, cover=p)
         for k, (lname, loc) in enumerate(sorted((s.get("locs") or {}).items())):
-            p = _series_file(sid, loc.get("still") if isinstance(loc, dict) else loc)
+            title = (loc.get("name") if isinstance(loc, dict) else None) or lname
+            plates = loc.get("plates") if isinstance(loc, dict) and isinstance(loc.get("plates"), dict) else {}
+            shown = False
+            for pk in ("wide", "a", "b"):  # a place's plates: the wide view and its two sides
+                p = _series_file(sid, (plates.get(pk) or {}).get("file") if isinstance(plates.get(pk), dict) else None)
+                if p:
+                    shown = True
+                    add({"id": f"s.{sid}.{k}.{pk}", "src": "series", "kind": "image", "tab": "scenes",
+                         "title": f"{title} · {PLATE_TH[pk]}", "creator": name, "status": "none", "status_th": "",
+                         "t": os.path.getmtime(p), "series": sid, "loc": lname, "plate": pk}, cover=p)
+            p = None if shown else _series_file(sid, loc.get("still") if isinstance(loc, dict) else loc)
             if p:
-                add({"id": f"s.{sid}.{k}", "src": "series", "kind": "image", "tab": "scenes",
-                     "title": (loc.get("name") if isinstance(loc, dict) else None) or lname,
+                add({"id": f"s.{sid}.{k}", "src": "series", "kind": "image", "tab": "scenes", "title": title,
                      "creator": name, "status": "none", "status_th": "", "t": os.path.getmtime(p), "series": sid}, cover=p)
     return items, paths
 

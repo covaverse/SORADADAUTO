@@ -1,6 +1,6 @@
 // Series: vertical short-drama series made by story engine v2. The list of series, the new-series wizard
-// (genre -> meta.ai's three plots -> bible and cast -> faces), and each episode's board of shots (QA score,
-// retake, trims, a recut in another look, choosing which edit is the episode).
+// (genre -> meta.ai's three plots -> bible and cast -> faces -> the places' plates), and each episode's board of
+// shots (QA score, retake, trims, a recut in another look, choosing which edit is the episode).
 import { api, fmtDur, go, h, icon, toast } from './app.js';
 import { classicFrame } from './frame.js';
 
@@ -241,17 +241,20 @@ function body(s, refresh) {
   }
   if (s.stage === 'pitch' || s.stage === 'bible') return out;
   if (s.setup.busy && s.stage === 'faces') out.push(waitBox('กำลังทำหน้านักแสดงทีละคน', s.setup.log));
+  else if (s.setup.busy && s.stage === 'locs') out.push(waitBox('กำลังทำภาพฉากทีละสถานที่', s.setup.log));
   else if (s.setup.busy && (s.cast || []).some(c => c.look_pending)) out.push(waitBox('meta.ai กำลังเขียนหน้าตาของตัวละครใหม่', s.setup.log));
   out.push(castSection(s, refresh));
   if (s.stage === 'cast') {
     out.push(h('div', { class: 'acts ser-go' },
       h('button', { type: 'button', class: 'btn primary', onclick: async () => {
-        if (!confirm(`สร้างหน้านักแสดง ${s.cast.length} คน? ใช้โควตา meta.ai คนละ 1 วิดีโอ`)) return;
+        const places = (s.locs || []).filter(l => !l.plates.length).length;
+        if (!confirm(`สร้างหน้านักแสดง ${s.cast.length} คน${places ? ` และภาพฉาก ${places} สถานที่` : ''}? ใช้โควตา meta.ai คนละ 1 วิดีโอ${places ? ' และสถานที่ละ 1 วิดีโอ' : ''}`)) return;
         await post(`/api/studio/series/${s.id}/faces`, {}, 'เริ่มทำหน้านักแสดงแล้ว');
         refresh();
       } }, 'สร้างหน้านักแสดง'),
-      h('span', { class: 'muted small' }, 'หรือเริ่มตอนที่ 1 ได้เลย ระบบจะทำหน้าของตัวละครที่ใช้ในตอนให้เอง')));
+      h('span', { class: 'muted small' }, 'หรือเริ่มตอนที่ 1 ได้เลย ระบบจะทำหน้าของตัวละครและภาพฉากที่ใช้ในตอนให้เอง')));
   }
+  if ((s.locs || []).length) out.push(placesSection(s, refresh));
   out.push(episodesSection(s, refresh));
   out.push(bibleSection(s));
   return out;
@@ -284,7 +287,7 @@ const MAX_CAST = 8;  // engine.MAX_CAST_ALL
 const ver = t => { let x = 0; for (const ch of t || '') x = (x * 31 + ch.charCodeAt(0)) | 0; return (x >>> 0).toString(36); };
 
 function castSection(s, refresh) {
-  const canAdd = ['cast', 'faces', 'ready'].includes(s.stage) && (s.cast || []).length < MAX_CAST;
+  const canAdd = ['cast', 'faces', 'locs', 'ready'].includes(s.stage) && (s.cast || []).length < MAX_CAST;
   return h('section', { class: 'make-sec' }, h('h2', null, 'นักแสดง'),
     h('div', { class: 'cast-grid' }, ...(s.cast || []).map(c => castCard(s, c, refresh)), canAdd ? addCastCard(s, refresh) : null));
 }
@@ -403,6 +406,54 @@ function epRow(s, e, refresh) {
       } }, 'ทำต่อ') : null));
 }
 
+// the places: each one's plates, three frames of one meta.ai clip of the empty place. A WIDE shot attaches the
+// wide view; any other shot the side behind its speaker (the first speaker at a place side ก, the next side ข)
+const PLATE_TH = { wide: 'ภาพกว้าง', a: 'มุม ก', b: 'มุม ข' };
+function placesSection(s, refresh) {
+  const busy = (s.episodes || []).some(e => e.busy) || s.setup.busy;
+  const missing = s.locs.filter(l => !l.plates.length && !l.error);
+  const failed = s.locs.filter(l => !l.plates.length && l.error);
+  const todo = missing.length + failed.length;
+  return h('section', { class: 'make-sec' }, h('h2', null, 'สถานที่ประจำ'),
+    h('p', { class: 'muted' }, 'ภาพสถานที่ว่างๆ 3 มุมที่แนบไปกับทุกช็อต: ช็อตมุมกว้างใช้ภาพกว้าง ช็อตอื่นใช้มุมด้านหลังคนพูด (คนแรกที่พูดในฉากได้มุม ก คนถัดไปได้มุม ข) ภาพที่มีคนติดมาจะไม่ถูกแนบ'),
+    todo ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn primary', disabled: busy, title: busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
+      if (!confirm(`ทำภาพฉาก ${todo} สถานที่ (${[...missing, ...failed].map(l => l.name || l.code).join(', ')})? ใช้โควตา meta.ai สถานที่ละ 1 วิดีโอ (ถ้ามีคนติดมาจะลองอีก 1 ครั้ง)`)) return;
+      await post(`/api/studio/series/${s.id}/locs`, {}, 'เริ่มทำภาพฉากแล้ว');
+      refresh();
+    } }, `ทำภาพฉากที่ยังไม่มี (${todo})`)) : null,
+    h('div', { class: 'place-grid' }, ...s.locs.map(l => placeCard(s, l, busy, refresh))));
+}
+
+function placeCard(s, l, busy, refresh) {
+  const plates = l.plates.length ? l.plates : null;
+  const note = l.error ? h('span', { class: 'err small' }, `ทำไม่สำเร็จ: ${l.error}`)
+    : l.redo ? h('span', { class: s.setup.busy ? 'ep-live small' : 'muted small' }, 'รอทำภาพใหม่')
+    : l.people ? h('span', { class: 'ser-note small' }, 'ยังมีคนติดในบางมุม มุมนั้นจะไม่ถูกแนบ')
+    : !plates ? h('span', { class: 'muted small' }, l.still_url ? 'ยังไม่มีภาพฉาก (ภาพเดิมจากช็อตแนบเฉพาะถ้าไม่มีคนในภาพ)' : 'ยังไม่มีภาพฉาก') : null;
+  return h('article', { class: 'place' },
+    h('b', null, `${l.name || l.code}`, h('span', { class: 'muted small' }, ` ${l.code}`)),
+    l.desc ? h('p', { class: 'place-desc', title: l.desc }, l.desc) : null,
+    h('div', { class: 'plates' }, ...(plates
+      ? plates.map(p => h('figure', { class: 'plate' + (p.people ? ' people' : '') },
+          h('a', { href: p.url, target: '_blank', rel: 'noopener', 'aria-label': `${l.name || l.code} ${PLATE_TH[p.name]} (เปิดภาพเต็ม)` },
+            h('img', { src: p.url, alt: '', loading: 'lazy' })),
+          h('figcaption', null, PLATE_TH[p.name] + (p.people ? ' · มีคน' : ''))))
+      : ['wide', 'a', 'b'].map((p, i) => h('figure', { class: 'plate' },
+          i === 0 && l.still_url ? h('img', { src: l.still_url, alt: '', loading: 'lazy' }) : h('div', { class: 'plate-none' }, l.code),
+          h('figcaption', null, i === 0 && l.still_url ? 'ภาพเดิมจากช็อต' : PLATE_TH[p]))))),
+    note,
+    h('div', { class: 'acts' },
+      h('button', { type: 'button', class: 'btn', disabled: busy, title: busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
+        const msg = plates ? `ทำภาพฉาก ${l.name || l.code} ใหม่? ใช้โควตา meta.ai 1 วิดีโอ และช็อตต่อจากนี้จะใช้ภาพใหม่`
+          : `ทำภาพฉาก ${l.name || l.code}? ใช้โควตา meta.ai 1 วิดีโอ`;
+        if (!confirm(msg)) return;
+        if (plates) await post(`/api/studio/series/${s.id}/loc/${l.code}/retake`, {}, 'กำลังทำภาพฉากใหม่');
+        else await post(`/api/studio/series/${s.id}/locs`, { codes: [l.code] }, 'เริ่มทำภาพฉากแล้ว');
+        refresh();
+      } }, plates ? 'ทำใหม่' : 'ทำภาพฉาก'),
+      l.clip_url ? h('a', { class: 'btn', href: l.clip_url, target: '_blank', rel: 'noopener' }, 'ดูคลิปฉาก') : null));
+}
+
 function bibleSection(s) {
   const b = s.bible || {};
   const parts = [];
@@ -410,9 +461,6 @@ function bibleSection(s) {
   if ((b.world || []).length) parts.push(h('h3', null, 'กติกาของโลกในเรื่อง'), h('ul', null, ...b.world.map(x => h('li', null, x))));
   if ((b.secrets || []).length) parts.push(h('h3', null, 'ความลับของเรื่อง'),
     h('ul', null, ...b.secrets.map(x => h('li', null, x.text, x.ep ? h('span', { class: 'muted' }, ` (เฉลยตอนที่ ${x.ep})`) : null))));
-  if ((s.locs || []).length) parts.push(h('h3', null, 'สถานที่ประจำ'), h('div', { class: 'loc-grid' }, ...s.locs.map(l => h('figure', { class: 'loc' },
-    l.still_url ? h('img', { src: l.still_url, alt: '' }) : h('div', { class: 'loc-none' }, l.code),
-    h('figcaption', null, h('b', null, l.name || l.code), h('span', { class: 'muted small' }, l.desc))))));
   if ((s.outline || []).length) parts.push(h('h3', null, 'โครงทั้งซีซัน'), h('div', { class: 'table-wrap' }, h('table', { class: 'outline' },
     h('thead', null, h('tr', null, ...['ตอน', 'ชื่อตอน', 'เป้า', 'จุดพลิก', 'ปมค้าง'].map(x => h('th', { scope: 'col' }, x)))),
     h('tbody', null, ...s.outline.map(o => h('tr', null, h('td', null, o.n), h('td', null, o.title), h('td', null, o.goal), h('td', null, o.twist), h('td', null, o.cliff)))))));
@@ -523,7 +571,7 @@ function shotCard(sid, n, e, s, refresh) {
   return h('article', { class: 'shot' },
     media,
     h('div', { class: 'shot-tags' }, h('span', { class: 'tag beat-' + (s.beat || '').toLowerCase() }, s.beat), h('span', { class: 'tag' }, s.cam),
-      s.loc ? h('span', { class: 'tag' }, s.loc) : null,
+      s.loc ? h('span', { class: 'tag', title: s.plate ? `แนบภาพฉาก ${PLATE_TH[s.plate]}` : null }, s.plate ? `${s.loc} · ${PLATE_TH[s.plate]}` : s.loc) : null,
       q.score !== undefined && q.score !== null ? h('span', { class: 'tag score ' + scoreClass(q) }, `QA ${Math.round(q.score)}`) : null),
     h('p', { class: 'shot-line' }, h('b', null, (e.cast || {})[s.who] || s.who), ' ', s.line),
     flags.length ? h('p', { class: 'shot-flags' }, flags.join(' · ')) : null,

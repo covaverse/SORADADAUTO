@@ -1,6 +1,6 @@
 """Story engine v2: the shot parser, the meta.ai prompts, the script doctor, the genres, and a whole series made
-offline with the fake meta.ai (pitch -> bible -> faces -> episode 1 with a QA retake -> the edit), plus the resume,
-quota pause and API guards. The edit itself is stubbed (test_editkit covers it); faces and stills run for real.
+offline with the fake meta.ai (pitch -> bible -> faces -> the places' plates -> episode 1 with a QA retake -> the
+edit), plus the resume, quota pause and API guards. The edit itself is stubbed (test_editkit covers it); faces and stills run for real.
 Run from the app folder:  python -m unittest discover -s studio/tests -t ."""
 import itertools, json, os, random, shutil, sys, tempfile, unittest, warnings
 from unittest import mock
@@ -189,6 +189,38 @@ class Prompts(unittest.TestCase):
         self.assertIn("hanfu", s)
         self.assertNotIn("earrings", s)
 
+    def test_a_shot_names_the_plate_it_attaches(self):
+        sh = next(x for x in self.shots if x.get("loc"))
+        n = len(prompting.shot_prompt(sh, self.sr["cast"], GN["style"], self.sr["locs"])["photos"]) + 1
+        for cam, plate, words in (("CU", "a", "the empty place behind the speaker, as the camera sees it"),
+                                  ("OTS", "b", "the empty place behind the speaker, as the camera sees it"),
+                                  ("WIDE", "wide", "this empty place as the camera sees it"),
+                                  ("CU", "wide", "this empty place: same room and light"),   # wide standing in
+                                  ("CU", None, "this place: same setting and light, not its people")):
+            pr = prompting.shot_prompt(dict(sh, cam=cam), self.sr["cast"], GN["style"], self.sr["locs"], loc_photo=True,
+                                       era=GN.get("era"), plate=plate)
+            self._check(pr, dict(sh, cam=cam))
+            self.assertIn(f"Photo {n} = {words}", pr["text"])
+
+    def test_the_place_clip_keeps_people_out(self):
+        loc = {"desc": "open courtyard in front of the ancestral hall, stone steps, incense burner, crowd standing in "
+                       "rows for judgment, morning light"}
+        style = {"short": "Chinese historical costume drama, candlelit manor, rich silk hanfu"}
+        for strong in (False, True):
+            t = prompting.place_prompt(loc, style, "ancient", strong=strong)
+            self.assertLessEqual(len(prompting.PREFIX + t), prompting.LIMIT)
+            self.assertIn(prompting.MUST, t)
+            self.assertIn("empty place with no people, for a Chinese historical costume drama.", t)
+            self.assertIn("stone steps, incense burner", t)
+            for w in ("crowd", "hanfu", "candlelit"):     # people, their clothes, and a light that is not this place's
+                self.assertNotIn(w, t)
+            self.assertIn("no modern objects", t)
+            self.assertEqual("Completely empty" in t, strong)
+        huge = {"desc": ", ".join(["carved jade screen"] * 200)}
+        t = prompting.place_prompt(huge, style, "ancient", strong=True)
+        self.assertLessEqual(len(prompting.PREFIX + t), prompting.LIMIT)
+        self.assertTrue(t.endswith("no modern objects."))
+
     def test_face_prompt(self):
         c = self.sr["cast"][0]
         t = prompting.face_prompt(c, GN["style"], "ancient")
@@ -238,6 +270,17 @@ class AddedCast(unittest.TestCase):
         got = parse.looks(txt, [("E", "เว่ยฉางหมิง"), ("F", "แม่นมหลี่")])
         self.assertEqual(sorted(got), ["E"])                      # F has no English look; G was not asked for
         self.assertEqual(got["E"]["voice"], "soft polite tone")  # the other English field, without the word voice
+
+
+# ---------- which plate a shot attaches ----------
+class PlateSides(unittest.TestCase):
+    def test_shot_and_reverse_shot(self):
+        sh = [{"who": "A", "loc": "L1", "cam": "CU"}, {"who": "B", "loc": "L1", "cam": "OTS"},
+              {"who": "A", "loc": "L1", "cam": "MCU"}, {"who": "C", "loc": "L1", "cam": "CU"},
+              {"who": "B", "loc": "L1", "cam": "WIDE"}, {"who": "B", "loc": "L2", "cam": "CU"},
+              {"who": "A", "loc": "L2", "cam": "TWO"}, {"who": "A", "loc": "", "cam": "CU"}]
+        # A then B at L1: a, b; A keeps a; C, the third, a again; WIDE the wide view; at L2 B spoke first
+        self.assertEqual(engine.plate_sides(sh), ["a", "b", "a", "a", "wide", "a", "b", None])
 
 
 # ---------- the script doctor ----------
@@ -397,6 +440,13 @@ class Offline(unittest.TestCase):
               mock.patch.object(studio, "note", lambda *a, **k: None),
               mock.patch.object(engine, "note", lambda *a, **k: None),
               mock.patch("studio.previews.offer", lambda *a, **k: False)]  # never the real look previews
+        self.made = []        # every meta.ai video: its prompt and the photos attached
+        real_video = fake_meta.video
+
+        def video(prompt, out_dir, photos=None, log=print):
+            self.made.append({"prompt": prompt, "photos": list(photos or [])})
+            return real_video(prompt, out_dir, photos, log)
+        ps.append(mock.patch.object(fake_meta, "video", video))
         for p in ps:
             p.start()
             self.addCleanup(p.stop)
@@ -439,9 +489,18 @@ class Offline(unittest.TestCase):
         self.assertEqual(sr["targets"]["shots"], 12)
         res, steps = self.run_job(sid, engine.setup_job(sid), 0)
         self.assertEqual(res, {"stage": "ready"})
-        self.assertEqual(len(steps), 7)  # pitch, bible, 4 faces, ready
+        self.assertEqual(len(steps), 10)  # pitch, bible, 4 faces, 3 places' plates, ready
         sr = engine.load(sid)
         self.assertEqual(sr["stage"], "ready")
+        self.assertTrue(sr["locs_pass"])
+        for code, x in sr["locs"].items():  # one clip of the empty place each, nobody in it, three plates from it
+            self.assertEqual(sorted(x["plates"]), ["a", "b", "wide"], code)
+            self.assertFalse(x.get("people_in_plate"))
+            self.assertEqual(x["plate_tries"], 1)
+            self.assertTrue(all(engine.series_file(sid, p["file"]) for p in x["plates"].values()))
+            self.assertTrue(engine.series_file(sid, x["plate_clip"]))
+        places = [m for m in self.made if "establishing shot of an empty place" in m["prompt"]]
+        self.assertEqual((len(places), [m["photos"] for m in places]), (3, [[], [], []]))
         self.assertEqual(sr["title"], "ชื่อเรื่องทดสอบ 1")
         for c in sr["cast"]:
             self.assertTrue(engine.has_face(c), c["code"])
@@ -469,7 +528,20 @@ class Offline(unittest.TestCase):
         sr = engine.load(sid)
         e1 = sr["episodes"][0]
         self.assertEqual((e1["status"], e1["look"], e1["video"]), (engine.DONE, "drama_palace", "final.mp4"))
-        self.assertTrue(all(v.get("still") for v in sr["locs"].values()))   # every place got its still
+        self.assertFalse(any(v.get("still") for v in sr["locs"].values()))  # plates: no frame of a shot is kept
+        # every shot attached the plate its camera sees, and the QA compares its head with that plate
+        from studio.editkit import analyze
+        sides = engine.plate_sides(ep["shots"])
+        self.assertIn("wide", sides)
+        self.assertTrue({"a", "b"} <= set(sides))
+        shots = [m for m in self.made if "establishing shot" not in m["prompt"] and "portrait video" not in m["prompt"]]
+        for s, side in zip(ep["shots"], sides):
+            self.assertEqual((s["plate"], s["loc_ref"]), (side, f"{s['loc']}-{side}.jpg"))
+            self.assertIn(os.path.join(jd, "locs", s["loc_ref"]), analyze.shot_refs(jd, ep, s))
+        for m in shots:
+            self.assertRegex(m["photos"][-1].replace(os.sep, "/"), r"/locs/L\d/(wide|a|b)\.jpg$")
+            self.assertIn("= the empty place behind the speaker" if not m["photos"][-1].endswith("wide.jpg")
+                          else "= this empty place", m["prompt"])
         self.assertTrue(os.listdir(os.path.join(jd, "locs")))
         self.assertTrue(os.listdir(os.path.join(jd, "raw")))                # meta.ai's answers are kept
         self.assertEqual(engine._running(), {})
@@ -574,6 +646,113 @@ class Offline(unittest.TestCase):
         self.assertEqual(engine.resume_looks(), [job])
         self.assertEqual(self.queued, [(sid, job, 0)])
 
+    def test_plates_with_people_are_made_once_more_and_never_attached(self):
+        sr = engine.new_series("cn_rebirth")
+        sid, job = sr["id"], engine.setup_job(sr["id"])
+        engine.update(sid, lambda s: s.update(stage="ready", cast=made_series()["cast"][:2], locs={
+            "L1": {"name": "ห้องหอ", "desc": "bridal chamber, red silk curtains, guests crowding at the door"}}))
+        real = engine.faces.plates
+        areas = iter([{"wide": 0.0, "a": 0.05, "b": 0.0}, {"wide": 0.0, "a": 0.02, "b": 0.0},   # two tries
+                      {"wide": 0.0, "a": 0.0, "b": 0.3}, {"wide": 0.0, "a": 0.0, "b": 0.0}])  # a retake, two tries
+
+        def plates(video, out_dir):
+            got, ar = real(video, out_dir), next(areas)
+            return {k: dict(v, face_area=ar[k]) for k, v in got.items()}
+        c = self.client()
+        with mock.patch.object(engine.faces, "plates", plates):
+            self.assertEqual(c.post(f"/api/studio/series/{sid}/locs", json={}).status_code, 200)
+            self.assertEqual((engine.load(sid)["stage"], self.queued[-1]), ("locs", (sid, job, 0)))
+            res, steps = self.run_job(sid, job, 0)
+            self.assertEqual((res, len(steps)), ({"stage": "ready"}, 3))   # two clips, then ready
+            ps = [m["prompt"] for m in self.made]
+            self.assertNotIn("guests", ps[0])
+            self.assertEqual(["Completely empty" in p for p in ps], [False, True])  # the second one spells it out
+            x = engine.load(sid)["locs"]["L1"]
+            self.assertEqual((x["plate_tries"], x["people_in_plate"], x["plates"]["a"]["faces"]), (2, True, 0.02))
+            self.assertFalse(engine.needs_plates(x))                          # two tries: no more
+            self.assertEqual(engine.loc_photo(sid, "L1", "a")[1], "b")        # side a shows a face: never attached
+            self.assertEqual(engine.loc_photo(sid, "L1", "wide")[1], "wide")
+            r = c.get(f"/api/studio/series/{sid}").get_json()["locs"][0]
+            self.assertEqual(([p["name"] for p in r["plates"]], [p["people"] for p in r["plates"]], r["people"]),
+                             (["wide", "a", "b"], [False, True, False], True))
+            for url in (r["plates"][0]["url"], r["clip_url"]):
+                self.assertEqual(c.get(url).status_code, 200, url)
+            for bad in ("L1/c.jpg", "L1/wide.png", "L9/wide.jpg", "X1/wide.jpg", "L1/..%2Fx.jpg"):
+                self.assertEqual(c.get(f"/api/studio/series/{sid}/loc/{bad}").status_code, 404, bad)
+            self.assertEqual(c.post(f"/api/studio/series/{sid}/locs", json={}).status_code, 409)  # nothing to make
+            # the owner asks for new ones: the next clip replaces them even though side b shows someone
+            self.assertEqual(c.post(f"/api/studio/series/{sid}/loc/L1/retake", json={}).status_code, 200)
+            self.assertTrue(engine.load(sid)["locs"]["L1"]["plate_redo"])
+            res, steps = self.run_job(sid, job, 0)
+            self.assertEqual((res, len(steps)), ({"stage": "ready"}, 3))
+        x = engine.load(sid)["locs"]["L1"]
+        self.assertEqual((x["plate_tries"], x.get("people_in_plate"), x["plates"]["b"]["faces"]), (2, None, 0.0))
+        self.assertNotIn("plate_redo", x)
+        self.assertEqual(len([f for f in os.listdir(os.path.join(engine.sdir(sid), "locs", "L1")) if f.endswith(".mp4")]), 1)
+
+    def test_a_place_meta_ai_cannot_make_is_skipped_until_asked_again(self):
+        sr = engine.new_series("cn_rebirth", auto=True)
+        sid, job = sr["id"], engine.setup_job(sr["id"])
+        real = fake_meta.video
+
+        def video(prompt, out_dir, photos=None, log=print):
+            if "courtyard" in prompt and "establishing shot" in prompt:
+                raise RuntimeError("meta.ai ขัดข้อง: Something went wrong")
+            return real(prompt, out_dir, photos, log)
+        with mock.patch.object(fake_meta, "video", video):
+            res, steps = self.run_job(sid, job, 0)
+        self.assertEqual((res, len(steps)), ({"stage": "ready"}, 10))   # L2 failed, the rest went on
+        x = engine.load(sid)["locs"]["L2"]
+        self.assertIn("Something went wrong", x["plate_error"])
+        self.assertFalse(engine.needs_plates(x))
+        self.assertEqual(engine.loc_photo(sid, "L2", "a"), (None, None))
+        c = self.client()
+        r = c.get(f"/api/studio/series/{sid}").get_json()["locs"][1]
+        self.assertEqual((r["code"], r["plates"], bool(r["error"])), ("L2", [], True))
+        self.assertEqual(c.post(f"/api/studio/series/{sid}/locs", json={"codes": ["L2"]}).status_code, 200)
+        x = engine.load(sid)["locs"]["L2"]
+        self.assertTrue("plate_error" not in x and engine.needs_plates(x))
+        res, steps = self.run_job(sid, job, 0)
+        self.assertEqual((res, len(steps)), ({"stage": "ready"}, 2))
+        self.assertEqual(sorted(engine.load(sid)["locs"]["L2"]["plates"]), ["a", "b", "wide"])
+
+    def test_the_daily_limit_pauses_the_plates_and_the_ticker_resumes(self):
+        sr = engine.new_series("cn_rebirth", auto=True)
+        sid, job = sr["id"], engine.setup_job(sr["id"])
+        with mock.patch.dict(os.environ, {"AC_FAKE_LIMIT_AT": str(fake_meta.STATE["videos"] + 6)}):
+            res, _ = self.run_job(sid, job, 0)                          # four faces and L1's plates, then the limit
+        self.assertEqual(res["paused"], "โควตา meta.ai ของวันนี้เต็ม")
+        sr = engine.load(sid)
+        self.assertEqual((sr["stage"], bool(sr["paused"]), bool(sr["locs"]["L1"].get("plates"))), ("locs", True, True))
+        self.assertFalse(sr["locs"]["L2"].get("plate_error"))           # the limit is no failure of the place
+        self.assertEqual(engine.resume_paused(), [job])
+        self.assertEqual(self.queued[-1], (sid, job, 0))
+
+    def test_an_episode_makes_the_plates_its_places_lack_first(self):
+        sr = engine.new_series("cn_rebirth", auto=True)
+        sid = sr["id"]
+        self.run_job(sid, engine.setup_job(sid), 0)
+        for k in ("plates", "plate_tries", "plate_clip"):               # as if the script had added L2
+            engine.update(sid, lambda s: s["locs"]["L2"].pop(k, None))
+        res, steps = self.run_job(sid, f"drama-{sid}-ep01", 1)
+        stages = [x.get("stage") for x in steps]
+        self.assertEqual(stages[:3], ["script", "loc L2", "shot 1/12"])  # before any shot
+        self.assertEqual(sorted(engine.load(sid)["locs"]["L2"]["plates"]), ["a", "b", "wide"])
+
+    def test_an_old_still_is_attached_only_without_a_face(self):
+        sr = engine.new_series("cn_rebirth")
+        sid = sr["id"]
+        d = os.path.join(engine.sdir(sid), "locs")
+        os.makedirs(d)
+        _clip(os.path.join(self.tmp, "x.mp4"), 2)
+        from studio.editkit import ff
+        ff.run(["-ss", "1", "-i", os.path.join(self.tmp, "x.mp4"), "-frames:v", "1", os.path.join(d, "L1.jpg")])
+        engine.update(sid, lambda s: s.update(locs={"L1": {"name": "ห้อง", "desc": "room", "still": "locs/L1.jpg"}}))
+        self.assertEqual(engine.loc_photo(sid, "L1", "a"), (os.path.join(d, "L1.jpg"), None))  # no face in it
+        self.assertEqual(engine.load(sid)["locs"]["L1"]["still_faces"], 0.0)                 # looked once, kept
+        engine.update(sid, lambda s: s["locs"]["L1"].update(still_faces=0.2))                 # a woman's close-up
+        self.assertEqual(engine.loc_photo(sid, "L1", "a"), (None, None))
+
     # ---------- the API's guards ----------
     def client(self):
         from flask import Flask
@@ -610,6 +789,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(engine.load(sid)["cast"][1]["voice"], "soft and slow")
         for bad in (f"/api/studio/series/{sid}/face/AB.jpg", f"/api/studio/series/{sid}/loc/X1.jpg",
+                    f"/api/studio/series/{sid}/loc/L1/wide.jpg", f"/api/studio/series/{sid}/loc/L1/clip.mp4",
                     "/api/studio/series/a.b", f"/api/studio/series/{sid}/ep/9"):
             self.assertEqual(c.get(bad).status_code, 404, bad)
         engine.mark(sid, 1, status=engine.DONE)
