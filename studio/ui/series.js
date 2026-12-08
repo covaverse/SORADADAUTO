@@ -15,6 +15,17 @@ const POSTER = {
   drama_comedy: ['#ffcf3d', '#3a2a10'], drama_classic: ['#1e1828', '#ffffff'],
 };
 export const posterStyle = look => { const [b, f] = POSTER[look] || POSTER.drama_classic; return `--pb:${b};--pf:${f}`; };
+// an episode's own name: meta.ai often titles one "<series> ตอนที่ N", which reads twice after "ตอนที่ N:";
+// drop the series title and the number, and fall back to the season plan's name for that episode
+const EP_NO = /(ตอนที่|ตอน|EP\.?)\s*\d+/gi;
+export function epName(s, e) {
+  let t = String(e.title || '');
+  if (s && s.title) t = t.split(s.title).join(' ');
+  t = t.replace(EP_NO, ' ').replace(/\s+/g, ' ').replace(/^[\s:\-–—|·.]+|[\s:\-–—|·.]+$/g, '');
+  if (t) return t;
+  const o = ((s && s.outline) || []).find(x => String(x.n) === String(e.n));
+  return (o && o.title) || '';
+}
 
 export default {
   title: 'Series',
@@ -314,13 +325,14 @@ function episodesSection(s, refresh) {
 }
 
 function epRow(s, e, refresh) {
+  const name = epName(s, e);
   const status = e.busy ? ((e.log || []).slice(-1)[0] || e.status || 'กำลังทำ') : e.paused ? `พัก: ${e.paused}` : e.error ? `ผิดพลาด: ${e.error}` : e.status;
   return h('div', { class: 'ep-row' + (e.error && !e.busy ? ' bad' : '') },
     h('button', { type: 'button', class: 'ep-cover', 'aria-label': `เปิดตอนที่ ${e.n}`, onclick: () => go('series', { id: s.id, ep: e.n }) },
       e.cover_url ? h('img', { src: e.cover_url, alt: '' }) : h('span', null, e.n)),
-    h('div', { class: 'ep-text' }, h('b', null, `ตอนที่ ${e.n}${e.title ? ': ' + e.title : ''}`),
+    h('div', { class: 'ep-text' }, h('b', null, `ตอนที่ ${e.n}${name ? ': ' + name : ''}`),
       h('span', { class: e.busy ? 'ep-live' : 'muted' }, status || ''),
-      e.done && e.duration ? h('span', { class: 'muted small' }, `${fmtDur(e.duration)} · ลุค ${e.look || ''}`) : null),
+      e.done && e.duration ? h('span', { class: 'muted small' }, `${fmtDur(e.duration)} · ลุค ${e.look === s.look ? (s.look_label || e.look) : (e.look || '')}`) : null),
     h('div', { class: 'acts' },
       h('button', { type: 'button', class: 'btn', onclick: () => go('series', { id: s.id, ep: e.n }) }, 'เปิดตอน'),
       !e.done && !e.busy && (e.paused || e.error) ? h('button', { type: 'button', class: 'btn', onclick: async () => {
@@ -361,6 +373,7 @@ async function episode(view, sid, n) {
     looks = (await api('/api/studio/looks?kind=drama')).looks || [];
   } catch (e) { /* the recut box just has no choices */ }
   const label = id => (looks.find(l => l.id === id) || { label: id }).label;
+  const sr = await api(`/api/studio/series/${sid}`).catch(() => null);
   async function refresh(fromPoll) {
     if (fromPoll && userBusy(root)) return later(() => refresh(true));
     let e, edits = { running: [] };
@@ -373,9 +386,10 @@ async function episode(view, sid, n) {
     }
     const running = new Map((edits.running || []).map(t => [t.look, t]));
     const again = () => refresh();
+    const name = epName(sr, { n, title: e.title });
     swap(root, [
       h('div', { class: 'ser-head' },
-        h('div', null, h('h2', { class: 'ser-title' }, `ตอนที่ ${n}${e.title ? ': ' + e.title : ''}`),
+        h('div', null, h('h2', { class: 'ser-title' }, `ตอนที่ ${n}${name ? ': ' + name : ''}`),
           h('p', { class: e.busy ? 'ep-live' : 'muted' }, e.busy ? ((e.log || []).slice(-1)[0] || e.status) : (e.error ? `ผิดพลาด: ${e.error}` : e.status))),
         h('button', { type: 'button', class: 'btn', onclick: () => go('series', { id: sid }) }, 'กลับไปที่ซีรีส์')),
       h('div', { class: 'ep-top' },
