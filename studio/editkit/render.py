@@ -385,7 +385,7 @@ def sheet(out, cl, path):
         if c["kind"] == "title":
             marks.append(("title", c["at"] + c["timing"][0] + 0.3))
         if c["kind"] == "name":
-            marks.append((c["data"]["name"], c["at"] + c["timing"][0] + 0.2))
+            marks.append(("name", c["at"] + c["timing"][0] + 0.2))  # the label font has no Thai: the card shows it
         if c["kind"] == "trans":
             marks.append(("trans", c["at"] + c["timing"][0]))
         if c["kind"] in ("end", "cta"):
