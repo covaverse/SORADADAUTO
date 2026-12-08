@@ -1,0 +1,68 @@
+{
+ "id": "th_horror",
+ "label": "ผีไทย",
+ "group": "ไทย",
+ "era": "modern",
+ "look": "drama_horror",
+ "blurb": "บ้านเก่า ของเฮี้ยน และความลับที่คนตายไม่ยอมให้ลืม",
+ "style": {
+  "short": "Thai horror drama, old wooden house at night, dim moody light",
+  "long": "Thai horror drama, old teak wooden house at night, flickering oil lamps, long dark corridors, mist in a banana grove, cold blue moonlight with warm lamp pools, grainy moody cinematic look"
+ },
+ "speech": "ภาษาพูดธรรมชาติแบบละครไทย เสียงกระซิบ ประโยคสั้นๆ ค่อยๆ เพิ่มความหลอน",
+ "tropes": [
+  "บ้านเก่ามีความลับ",
+  "ของเฮี้ยนที่ไม่ควรแตะ",
+  "คนในหมู่บ้านไม่ยอมพูด",
+  "ผีที่ต้องการบอกความจริง",
+  "พิธีกรรมที่ทำผิด",
+  "คนใกล้ตัวคือต้นเหตุ"
+ ],
+ "pacing": "ค่อยๆ ไต่ความหลอน ไม่โชว์ผีเต็มตัวเร็ว ใช้เสียงและเงา ทุกตอนจบด้วยภาพหรือเสียงที่ทำให้ขนลุก ไม่มีภาพสยดสยองโจ่งแจ้ง",
+ "ladder": [
+  "ย้ายเข้าบ้านเก่า เจอสิ่งผิดปกติ",
+  "เพื่อนบ้านเตือน",
+  "เจอของเฮี้ยน",
+  "ผีปรากฏครั้งแรก",
+  "สืบอดีตของบ้าน",
+  "คนใกล้ตัวมีส่วนเกี่ยวข้อง",
+  "พิธีแก้ที่ผิดพลาด",
+  "ความจริงเปิด แต่ยังมีอีกตน"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 3,
+  "MCU": 3,
+  "OTS": 2,
+  "TWO": 1,
+  "WIDE": 2
+ },
+ "voices": {
+  "lead_f": "nervous young woman's voice, breathy",
+  "elder": "old village woman's low raspy voice",
+  "lead_m": "uneasy young man's voice",
+  "default": "natural Thai voice, hushed"
+ },
+ "cast": [
+  {
+   "role": "นางเอกที่ย้ายมาอยู่บ้านเก่า",
+   "look": "Thai woman, 25, pale worried face, long black hair, white cotton nightdress"
+  },
+  {
+   "role": "ยายข้างบ้านที่รู้ความลับ",
+   "look": "Thai woman, 75, wrinkled face, grey hair in a bun, faded sarong and blouse"
+  },
+  {
+   "role": "แฟนหนุ่มที่ไม่เชื่อเรื่องผี",
+   "look": "Thai man, 27, friendly face, short hair, grey T-shirt"
+  }
+ ],
+ "taboo": [
+  "ห้ามภาพสยดสยองโจ่งแจ้ง",
+  "ห้ามดูหมิ่นศาสนาหรือความเชื่อจริง",
+  "ห้ามใช้เรื่องผีหรือสถานที่ที่มีอยู่จริง"
+ ],
+ "seeds": [
+  "นางเอกได้ยินเสียงเด็กร้องเพลงกล่อมใต้ถุนบ้านทุกคืนตอนตีสาม แต่บ้านนี้ไม่มีเด็กมาสามสิบปีแล้ว"
+ ]
+}

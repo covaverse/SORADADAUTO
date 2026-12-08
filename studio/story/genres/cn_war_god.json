@@ -1,0 +1,73 @@
+{
+ "id": "cn_war_god",
+ "label": "เทพสงคราม ลูกเขยไร้ค่า",
+ "group": "จีน",
+ "era": "modern",
+ "look": "drama_cn_power",
+ "blurb": "ลูกเขยที่ทั้งบ้านดูถูกมาสามปี ความจริงคือแม่ทัพผู้ยิ่งใหญ่ที่กลับมาเงียบๆ",
+ "style": {
+  "short": "modern Chinese power drama, rich family mansion, dramatic low light",
+  "long": "modern Chinese power-fantasy drama, rich family's mansion and banquet hall, chandeliers, dramatic low-key lighting, black luxury cars, cool steel and gold palette, epic cinematic framing"
+ },
+ "speech": "สำนวนซีรีส์จีนยุคปัจจุบันพากย์ไทย พูดตรง เด็ดขาด มีประโยคตบหน้าให้คนดูสะใจ เรียกกันว่า คุณ/นาย/เธอ ประธาน ไม่หยาบคาย พระเอกพูดน้อยแต่ทุกคำหนัก",
+ "tropes": [
+  "ลูกเขยถูกดูถูก ใช้งานเยี่ยงคนใช้",
+  "ตัวตนที่แท้จริงคือผู้มีอำนาจสูงสุด",
+  "ภรรยาคนเดียวที่ยังเชื่อใจ",
+  "ญาติฝ่ายภรรยาหน้าเลือด",
+  "ลูกน้องคุกเข่าต่อหน้าทุกคน",
+  "ศัตรูประเมินพระเอกต่ำไป"
+ ],
+ "pacing": "ทุกตอนต้องมีฉาก 'คนที่ดูถูกพระเอกต้องหน้าแตก' แบบสะใจ ค่อยๆ เปิดตัวตนทีละนิด ไม่เปิดหมดในตอนเดียว",
+ "ladder": [
+  "ถูกดูถูกในงานวันเกิดแม่ยาย",
+  "เห็นภรรยาถูกรังแก ตัดสินใจใช้อำนาจครั้งแรก",
+  "ญาติหน้าเลือดเริ่มสงสัย",
+  "ศัตรูเก่าจากสนามรบตามมาถึงเมือง",
+  "ภรรยาเริ่มรู้ความจริง",
+  "ครอบครัวภรรยาจะล้มละลาย พระเอกช่วยแบบไม่เปิดเผย",
+  "ศัตรูจับตัวภรรยา",
+  "เปิดตัวตนเต็มรูปแบบต่อหน้าทุกคน"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 2,
+  "MCU": 3,
+  "OTS": 2,
+  "TWO": 1,
+  "WIDE": 2
+ },
+ "voices": {
+  "lead_m": "low calm man's voice, controlled, every word heavy",
+  "lead_f": "gentle firm young woman's voice",
+  "villain_m": "loud arrogant man's voice",
+  "elder": "shrill scolding older woman's voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "พระเอก ลูกเขยที่ถูกดูถูก (อดีตแม่ทัพ)",
+   "look": "Chinese man, 30, strong jaw, short black hair, plain grey shirt, calm piercing eyes"
+  },
+  {
+   "role": "ภรรยาที่ยังเชื่อใจ",
+   "look": "Chinese woman, 27, elegant face, long straight black hair, light blue dress"
+  },
+  {
+   "role": "แม่ยายหน้าเลือด",
+   "look": "Chinese woman, 52, permed hair, gold jewellery, red qipao-style dress"
+  },
+  {
+   "role": "คู่แข่งรวยหยิ่ง",
+   "look": "Chinese man, 28, slicked hair, flashy white suit, gold watch"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "ลูกเขยถูกไล่ให้คุกเข่าขอโทษกลางงานเลี้ยง แต่แขกวีไอพีทั้งงานลุกขึ้นทำความเคารพเขา"
+ ]
+}

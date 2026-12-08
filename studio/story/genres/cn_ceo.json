@@ -1,0 +1,74 @@
+{
+ "id": "cn_ceo",
+ "label": "ประธานเย็นชา แต่งงานสายฟ้าแลบ",
+ "group": "จีน",
+ "era": "modern",
+ "look": "drama_cn_power",
+ "blurb": "แต่งงานกับคนแปลกหน้าเพื่อหนีปัญหา แต่สามีในนามคือประธานที่ทั้งเมืองเกรงกลัว",
+ "style": {
+  "short": "modern Chinese romance drama, luxury penthouse office, sleek city lights",
+  "long": "modern Chinese romance drama, glass skyscraper office and luxury penthouse, polished marble, city skyline at dusk, cool blue and warm gold lighting, glossy cinematic look, sharp tailored suits"
+ },
+ "speech": "สำนวนซีรีส์จีนยุคปัจจุบันพากย์ไทย พูดตรง เด็ดขาด มีประโยคตบหน้าให้คนดูสะใจ เรียกกันว่า คุณ/นาย/เธอ ประธาน ไม่หยาบคาย",
+ "tropes": [
+  "สัญญาแต่งงาน/แต่งงานสายฟ้าแลบ",
+  "ประธานปลอมตัวเป็นคนธรรมดา",
+  "แม่สามีดูถูกนางเอกว่าจน",
+  "รักแรกของพระเอกกลับมา",
+  "พระเอกปกป้องนางเอกต่อหน้าทุกคน",
+  "เปิดเผยตัวตนกลางงานเลี้ยง"
+ ],
+ "pacing": "ทุกตอนมีจังหวะ 'พระเอกปรากฏตัวช่วย' หรือ 'เปิดตัวตน' ที่ทำให้คนที่ดูถูกนางเอกหน้าชา และมีโมเมนต์ใจเต้นสั้นๆ",
+ "ladder": [
+  "นางเอกถูกบีบจนต้องแต่งงานกับคนแปลกหน้าภายในวันเดียว",
+  "อยู่ด้วยกันแบบสัญญา มีกฎห้ามรัก",
+  "ครอบครัวนางเอกดูถูก พระเอกช่วยแบบเงียบๆ",
+  "รักแรกของพระเอกกลับมา",
+  "นางเอกรู้ความจริงว่าสามีคือประธาน",
+  "ทะเลาะครั้งใหญ่ สัญญาเกือบจบ",
+  "ศัตรูทางธุรกิจใช้นางเอกเป็นเหยื่อ",
+  "พระเอกประกาศตัวว่านางเอกคือภรรยาตัวจริง"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 1,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 2,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "warm young woman's voice, quick and stubborn",
+  "lead_m": "deep cold man's voice, few words, slow",
+  "villain_f": "elegant woman's voice, polite but cutting",
+  "elder": "older woman's haughty voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "นางเอก พนักงานธรรมดาใจสู้",
+   "look": "Chinese woman, 24, bright eyes, shoulder-length black hair, white blouse and beige trench coat"
+  },
+  {
+   "role": "ประธานหนุ่มเย็นชา",
+   "look": "Chinese man, 29, sharp features, neat swept-back black hair, black three-piece suit"
+  },
+  {
+   "role": "รักแรกของพระเอก",
+   "look": "Chinese woman, 27, glamorous long wavy hair, red designer dress"
+  },
+  {
+   "role": "แม่สามีหัวสูง",
+   "look": "Chinese woman, 55, short styled hair, pearl necklace, cream silk suit"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "นางเอกถูกแฟนทิ้งกลางงานแต่ง เลยขอผู้ชายแปลกหน้าที่ยืนอยู่หน้างานแต่งงานแทน",
+  "เด็กฝึกงานจดทะเบียนสมรสผิดคน กลายเป็นภรรยาประธานบริษัทที่ตัวเองทำงานอยู่"
+ ]
+}

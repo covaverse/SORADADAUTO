@@ -1,0 +1,76 @@
+{
+ "id": "cn_rebirth",
+ "label": "เกิดใหม่ล้างแค้น",
+ "group": "จีน",
+ "era": "ancient",
+ "look": "drama_palace",
+ "blurb": "ถูกใส่ร้ายจนตาย แล้วลืมตาตื่นย้อนกลับไปก่อนเรื่องร้ายจะเกิด คราวนี้เธอจำได้ทุกอย่าง",
+ "style": {
+  "short": "Chinese historical costume drama, candlelit manor, rich silk hanfu",
+  "long": "Chinese historical costume drama in a noble family's manor, carved wooden screens, red lanterns, candlelight and soft window light, rich embroidered silk hanfu, cinematic shallow depth of field, warm amber and deep crimson palette"
+ },
+ "speech": "สำนวนซีรีส์จีนโบราณพากย์ไทย ใช้ ข้า/เจ้า/ท่าน เรียกผู้สูงศักดิ์ว่า ท่านพี่ ฝ่าบาท ท่านหญิง คุณชาย ประโยคสั้น คม มีน้ำหนัก ไม่ใช้คำสมัยใหม่หรือภาษาอังกฤษ",
+ "tropes": [
+  "ตายแล้วเกิดใหม่ย้อนเวลา รู้อนาคตล่วงหน้า",
+  "น้องสาวต่างมารดาใจร้ายแสร้งเป็นคนดี",
+  "คู่หมั้นทรยศ",
+  "แม่เลี้ยงวางแผนยึดทรัพย์",
+  "ตบหน้าคืนทีละคนแบบเย็นชา",
+  "ใช้ความรู้จากชาติก่อนพลิกเกม",
+  "ชายผู้มีอำนาจที่แอบช่วยเธอเงียบๆ"
+ ],
+ "pacing": "ทุกตอนต้องมีฉาก 'ตบหน้าคืน' ที่ศัตรูเสียหน้าต่อหน้าคนอื่น อย่างน้อย 1 ครั้ง นางเอกนิ่ง ใจเย็น ตอบโต้ด้วยคำพูดคมและหลักฐาน",
+ "ladder": [
+  "ตาย ตื่นย้อนเวลา เห็นศัตรูชัดเจน ประกาศว่าคราวนี้จะไม่ยอม",
+  "ป้องกันเรื่องร้ายเรื่องแรก ศัตรูเริ่มสงสัย",
+  "ตบหน้าคืนครั้งใหญ่ต่อหน้าคนทั้งจวน",
+  "ศัตรูตอบโต้ด้วยแผนที่ใหญ่กว่า",
+  "พบพันธมิตรลึกลับที่มีอำนาจ",
+  "ความลับเรื่องการตายของแม่ถูกเปิด",
+  "นางเอกเกือบพลาด แต่พลิกกลับ",
+  "ล้างแค้นสำเร็จ 1 คน และเปิดศัตรูตัวจริงที่อยู่เบื้องหลัง"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 2,
+  "MCU": 3,
+  "OTS": 2,
+  "TWO": 1,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "clear young woman's voice, calm and cold, slow deliberate pace",
+  "lead_m": "deep low man's voice, quiet and commanding",
+  "villain_f": "sweet high voice that turns sharp and spiteful",
+  "elder": "older woman's stern measured voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "นางเอก ลูกสาวคนโตที่ถูกใส่ร้าย",
+   "look": "Chinese woman, 19, delicate oval face, long black hair in an ancient updo with a white jade hairpin, layered pale blue hanfu"
+  },
+  {
+   "role": "น้องสาวต่างมารดา ตัวร้ายหน้าซื่อ",
+   "look": "Chinese woman, 18, sweet round face, black hair in twin buns with pink silk flowers, pink embroidered hanfu"
+  },
+  {
+   "role": "อ๋อง/แม่ทัพผู้ทรงอำนาจ เย็นชา",
+   "look": "Chinese man, 26, sharp jaw, long black hair half-tied with a silver crown, black hanfu robe with gold embroidery"
+  },
+  {
+   "role": "แม่เลี้ยงเจ้าเล่ห์",
+   "look": "Chinese woman, 42, sharp eyebrows, high bun with gold hairpins, dark purple brocade robe"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "คุณหนูใหญ่ถูกน้องสาวกับคู่หมั้นวางยาจนตายในคืนวันแต่ง แล้วตื่นขึ้นมาอีกครั้งเมื่อสามปีก่อน",
+  "ภรรยาเอกที่ถูกสามีกับอนุภรรยาใส่ร้ายว่าคบชู้ ตายในคุก แล้วเกิดใหม่ในวันที่อนุเพิ่งเข้าจวน",
+  "หมอหญิงในวังถูกกล่าวหาว่าวางยาฮองเฮา เกิดใหม่ในวันแรกที่เข้าวัง"
+ ]
+}

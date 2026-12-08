@@ -1,0 +1,55 @@
+{
+ "id": "pet_comedy",
+ "label": "ตลก สัตว์พูดได้",
+ "group": "อื่นๆ",
+ "era": "modern",
+ "look": "drama_comedy",
+ "blurb": "สัตว์เลี้ยงที่พูดได้ คิดเยอะ และมีเรื่องวุ่นทุกวัน",
+ "style": {
+  "short": "bright family comedy, cosy home, playful light",
+  "long": "bright family comedy, cosy Thai home with plants and a sofa, sunny window light, warm cheerful colours, playful cinematic framing"
+ },
+ "speech": "ภาษาพูดสนุก เป็นกันเอง มีมุกตลกสั้นๆ จบด้วยมุกหักมุม",
+ "tropes": [
+  "สัตว์เลี้ยงคิดว่าตัวเองเป็นเจ้านาย",
+  "แผนการไม่สำเร็จ",
+  "คู่ปรับในบ้าน",
+  "เจ้าของไม่รู้ว่าสัตว์พูดได้",
+  "มุกซ้ำที่โตขึ้นเรื่อยๆ"
+ ],
+ "pacing": "ตอนสั้น จังหวะเร็ว มุกทุก 2-3 ช็อต จบด้วยมุกหักมุมที่ทำให้ขำ",
+ "ladder": [
+  "ภารกิจแรก",
+  "คู่ปรับใหม่",
+  "แผนใหญ่ล้มเหลว",
+  "เจ้าของเกือบจับได้",
+  "รวมทีม",
+  "วันสำคัญของบ้าน",
+  "เข้าใจผิดครั้งใหญ่",
+  "จบอบอุ่น"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 1,
+  "MCU": 3,
+  "OTS": 1,
+  "TWO": 2,
+  "WIDE": 1
+ },
+ "voices": {
+  "default": "expressive funny voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "สัตว์เลี้ยงตัวเอก",
+   "look": "orange tabby cat with green eyes and a red collar"
+  }
+ ],
+ "taboo": [
+  "ห้ามทำร้ายสัตว์",
+  "ห้ามมุกที่ดูหมิ่นคนจริง"
+ ],
+ "seeds": [
+  "แมวส้มวางแผนแย่งโซฟาคืนจากหมาตัวใหม่ แต่ลืมว่าตัวเองกลัวเครื่องดูดฝุ่น"
+ ]
+}

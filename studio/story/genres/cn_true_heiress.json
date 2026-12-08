@@ -1,0 +1,72 @@
+{
+ "id": "cn_true_heiress",
+ "label": "คุณหนูตัวจริง ตัวปลอม",
+ "group": "จีน",
+ "era": "modern",
+ "look": "drama_cn_power",
+ "blurb": "ลูกสาวแท้ๆ ถูกสลับตัวตั้งแต่เกิด กลับบ้านมาเจอตัวปลอมที่ทุกคนรัก",
+ "style": {
+  "short": "modern Chinese family drama, grand villa, bright glossy light",
+  "long": "modern Chinese family drama in a grand villa, white marble staircase, crystal chandeliers, garden party, bright glossy daylight, elegant pastel and gold palette, cinematic"
+ },
+ "speech": "สำนวนซีรีส์จีนยุคปัจจุบันพากย์ไทย พูดตรง เด็ดขาด มีประโยคตบหน้าให้คนดูสะใจ เรียกกันว่า คุณ/นาย/เธอ ประธาน ไม่หยาบคาย",
+ "tropes": [
+  "สลับตัวตั้งแต่เกิด",
+  "ตัวปลอมแสร้งอ่อนแอ ร้องไห้เก่ง",
+  "พ่อแม่ลำเอียง",
+  "นางเอกเก่งเกินคาด (มีทักษะลับ)",
+  "พี่ชายค่อยๆ เปลี่ยนข้าง",
+  "ตรวจ DNA/หลักฐานพลิกเรื่อง"
+ ],
+ "pacing": "ทุกตอนตัวปลอมวางแผนให้นางเอกดูแย่ แล้วนางเอกพลิกด้วยความสามารถหรือหลักฐาน คนดูต้องสะใจทุกตอน",
+ "ladder": [
+  "นางเอกถูกพากลับบ้าน ถูกดูถูกตั้งแต่ประตู",
+  "ตัวปลอมใส่ร้ายเรื่องแรก",
+  "นางเอกโชว์ฝีมือที่ซ่อนไว้",
+  "พี่ชายเริ่มสงสัยตัวปลอม",
+  "งานเลี้ยงใหญ่ ตัวปลอมวางกับดัก",
+  "ความลับการสลับตัวถูกเปิด",
+  "พ่อแม่ต้องเลือก",
+  "นางเอกเลือกทางของตัวเอง ตัวปลอมเผยธาตุแท้"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 1,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 2,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "cool composed young woman's voice",
+  "villain_f": "soft fragile voice that cries easily",
+  "elder": "strict father's deep voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "นางเอก ลูกสาวตัวจริงที่โตในชนบท",
+   "look": "Chinese woman, 20, clear skin, low ponytail, simple white T-shirt and jeans"
+  },
+  {
+   "role": "ตัวปลอมที่ทุกคนรัก",
+   "look": "Chinese woman, 20, doll-like face, wavy brown hair with a bow, pink designer dress"
+  },
+  {
+   "role": "พี่ชายคนโต",
+   "look": "Chinese man, 26, glasses, neat side-part hair, navy suit"
+  },
+  {
+   "role": "แม่ผู้ลำเอียง",
+   "look": "Chinese woman, 48, elegant bob hair, jade bracelet, beige silk dress"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "วันที่ลูกสาวตัวจริงกลับบ้าน ตัวปลอมแกล้งตกบันไดแล้วชี้ว่านางเอกผลัก"
+ ]
+}

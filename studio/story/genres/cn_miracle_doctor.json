@@ -1,0 +1,69 @@
+{
+ "id": "cn_miracle_doctor",
+ "label": "หมอเทวดา",
+ "group": "จีน",
+ "era": "modern",
+ "look": "drama_cn_power",
+ "blurb": "หมอหนุ่มที่ถูกไล่ออกจากโรงพยาบาล รักษาคนที่ทุกคนบอกว่าไม่รอดได้ด้วยวิชาลับ",
+ "style": {
+  "short": "modern Chinese medical drama, bright hospital, crisp clean light",
+  "long": "modern Chinese medical drama, bright hospital corridors and VIP ward, clean white and teal tones, crisp soft light, a traditional herbal clinic with wooden drawers, cinematic"
+ },
+ "speech": "สำนวนซีรีส์จีนยุคปัจจุบันพากย์ไทย พูดตรง เด็ดขาด มีประโยคตบหน้าให้คนดูสะใจ เรียกกันว่า คุณ/นาย/เธอ ประธาน ไม่หยาบคาย",
+ "tropes": [
+  "หมอฝีมือดีถูกดูถูก",
+  "ผู้อำนวยการหยิ่งยโส",
+  "คนไข้วีไอพีที่ไม่มีใครรักษาได้",
+  "วิชาแพทย์โบราณ (ฝังเข็ม)",
+  "คู่หมั้นทิ้งเพราะจน",
+  "เปิดตัวว่าเป็นทายาทตระกูลหมอ"
+ ],
+ "pacing": "ทุกตอนมีเคสรักษาที่ทุกคนบอกว่าเป็นไปไม่ได้ พระเอกทำได้ และคนที่ดูถูกต้องยอมรับ",
+ "ladder": [
+  "ถูกไล่ออกและถูกทิ้งในวันเดียว",
+  "ช่วยชีวิตคนแปลกหน้าที่กลายเป็นคนใหญ่คนโต",
+  "กลับโรงพยาบาลในฐานะแขก",
+  "ผู้อำนวยการวางกับดัก",
+  "เคสที่เสี่ยงที่สุด",
+  "ความลับตระกูลหมอ",
+  "ศัตรูใช้คนไข้เป็นเครื่องมือ",
+  "พิสูจน์ตัวต่อหน้าทั้งเมือง"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 1,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 1,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_m": "calm confident young man's voice",
+  "lead_f": "bright kind young woman's voice",
+  "villain_m": "condescending middle-aged man's voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "พระเอก หมอหนุ่มผู้มีวิชาลับ",
+   "look": "Chinese man, 27, calm eyes, short neat hair, white doctor's coat over a black shirt"
+  },
+  {
+   "role": "หมอสาวที่เชื่อในพระเอก",
+   "look": "Chinese woman, 25, kind face, hair in a low bun, blue scrubs"
+  },
+  {
+   "role": "ผู้อำนวยการหยิ่ง",
+   "look": "Chinese man, 50, thin glasses, slicked grey hair, expensive grey suit"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง",
+  "ห้ามแนะนำการรักษาจริงหรือยาที่อาจเป็นอันตรายแก่ผู้ชม"
+ ],
+ "seeds": [
+  "หมอฝึกหัดที่ถูกไล่ออกเห็นชายชราล้มกลางถนน ทุกคนบอกว่าตายแล้ว แต่เขาเห็นนิ้วมือขยับ"
+ ]
+}

@@ -1,0 +1,69 @@
+{
+ "id": "cn_cute_baby",
+ "label": "ลูกน้อยตัวป่วน",
+ "group": "จีน",
+ "era": "modern",
+ "look": "drama_cn_power",
+ "blurb": "เด็กอัจฉริยะห้าขวบตามหาพ่อให้แม่ และพ่อคนนั้นคือมหาเศรษฐีที่ไม่รู้ว่ามีลูก",
+ "style": {
+  "short": "modern Chinese family comedy drama, bright cosy home, warm light",
+  "long": "modern Chinese family comedy drama, bright cosy apartment and luxury office lobby, warm sunny light, soft pastel palette, playful cinematic framing"
+ },
+ "speech": "สำนวนซีรีส์จีนยุคปัจจุบันพากย์ไทย พูดตรง เด็ดขาด มีประโยคตบหน้าให้คนดูสะใจ เรียกกันว่า คุณ/นาย/เธอ ประธาน ไม่หยาบคาย เด็กพูดฉลาดเกินวัยแต่ยังน่ารัก",
+ "tropes": [
+  "เด็กอัจฉริยะ",
+  "แม่เลี้ยงเดี่ยวสู้ชีวิต",
+  "พ่อมหาเศรษฐีไม่รู้ว่ามีลูก",
+  "เด็กจับคู่พ่อแม่",
+  "ตรวจ DNA",
+  "ศัตรูอยากให้แม่ลูกหายไป"
+ ],
+ "pacing": "ทุกตอนเด็กมีแผนน่ารักที่ทำให้ผู้ใหญ่ตกใจ ผสมมุกตลกกับฉากซึ้ง จบด้วยความลับที่ใกล้ถูกเปิดขึ้นเรื่อยๆ",
+ "ladder": [
+  "เด็กเห็นหน้าพ่อในทีวี",
+  "แผนพาแม่ไปเจอพ่อ",
+  "พ่อเริ่มสงสัยว่าเด็กหน้าเหมือนตัวเอง",
+  "คู่หมั้นพ่อจับได้",
+  "ความลับคืนนั้นเมื่อหกปีก่อน",
+  "แม่ลูกถูกไล่",
+  "พ่อตามหา",
+  "ครอบครัวพร้อมหน้า แต่ศัตรูยังไม่จบ"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 1,
+  "MCU": 4,
+  "OTS": 2,
+  "TWO": 3,
+  "WIDE": 1
+ },
+ "voices": {
+  "child": "small child's bright clever voice",
+  "lead_f": "tired but warm young mother's voice",
+  "lead_m": "deep cold man's voice that softens",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "ลูกชายอัจฉริยะห้าขวบ",
+   "look": "Chinese boy, 5, chubby cheeks, bowl haircut, small navy suit with a bow tie"
+  },
+  {
+   "role": "แม่เลี้ยงเดี่ยว",
+   "look": "Chinese woman, 27, gentle tired face, ponytail, simple cardigan"
+  },
+  {
+   "role": "พ่อมหาเศรษฐี",
+   "look": "Chinese man, 31, handsome stern face, short styled hair, black suit"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง",
+  "เด็กต้องปลอดภัยเสมอ ห้ามฉากที่ทำให้เด็กเสี่ยงอันตรายจริง"
+ ],
+ "seeds": [
+  "เด็กห้าขวบเดินเข้าห้องประชุมผู้บริหาร ชี้หน้าประธานแล้วบอกว่า 'ป๊าค้างค่าเลี้ยงดูผมห้าปี'"
+ ]
+}

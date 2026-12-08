@@ -1,0 +1,74 @@
+{
+ "id": "th_drama",
+ "label": "ละครไทย (หลังข่าว)",
+ "group": "ไทย",
+ "era": "modern",
+ "look": "drama_lakorn",
+ "blurb": "รัก ชิงชัง ความลับชาติกำเนิด และฉากปะทะคารมที่คนดูต้องกรี๊ด",
+ "style": {
+  "short": "Thai prime-time soap opera, glossy mansion interiors",
+  "long": "Thai prime-time soap opera, glossy mansion interiors with teak furniture, luxury cars, garden terrace, warm saturated colours, dramatic close-ups, glossy cinematic lighting"
+ },
+ "speech": "สำนวนละครหลังข่าวไทย พูดเชือดเฉือน ประชดประชัน มีประโยคเด็ดให้จำ แต่ไม่หยาบคาย เรียก คุณ/เธอ/ฉัน/ผม ตามบท",
+ "tropes": [
+  "รักสามเส้า",
+  "นางร้ายแย่งพระเอก",
+  "แม่ผัวกับลูกสะใภ้",
+  "รวยกับจน",
+  "ความลับชาติกำเนิด",
+  "พินัยกรรม/มรดก",
+  "การเข้าใจผิดที่คนดูรู้แต่ตัวละครไม่รู้"
+ ],
+ "pacing": "ทุกตอนมีฉากเผชิญหน้าปะทะคารมแรง 1 ฉาก และฉากน้ำตาหรือฉากให้คนดูกรี๊ด ห้ามทำร้ายร่างกายจริง (ขู่ได้ ไม่โดนจริง)",
+ "ladder": [
+  "นางเอกเข้าบ้านใหญ่",
+  "นางร้ายประกาศสงคราม",
+  "พระเอกเข้าใจผิด",
+  "ความลับชาติกำเนิดเริ่มรั่ว",
+  "งานใหญ่ของบ้าน นางร้ายวางแผน",
+  "พระเอกรู้ความจริงครึ่งเดียว",
+  "นางเอกถูกไล่ออกจากบ้าน",
+  "ความจริงเปิดเผย"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 2,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 2,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "sweet but firm young Thai woman's voice",
+  "villain_f": "sharp sarcastic woman's voice",
+  "lead_m": "deep warm Thai man's voice",
+  "elder": "stern older Thai woman's voice",
+  "default": "natural Thai voice"
+ },
+ "cast": [
+  {
+   "role": "นางเอกใจสู้",
+   "look": "Thai woman, 24, sweet oval face, long straight black hair, white blouse"
+  },
+  {
+   "role": "พระเอกทายาทบ้านใหญ่",
+   "look": "Thai man, 28, sharp handsome face, short black hair, white shirt and dark slacks"
+  },
+  {
+   "role": "นางร้ายไฮโซ",
+   "look": "Thai woman, 26, glamorous wavy hair, red dress, diamond earrings"
+  },
+  {
+   "role": "คุณนายแม่ผัว",
+   "look": "Thai woman, 55, short styled hair, pearl necklace, purple silk outfit"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อหรือหน้าตาดารา/ละครจริง",
+  "ห้ามความรุนแรงจริงจังหรือเนื้อหาทางเพศ",
+  "ห้ามคำหยาบ"
+ ],
+ "seeds": [
+  "ลูกสาวแม่บ้านถูกกล่าวหาว่าขโมยแหวนประจำตระกูลในวันหมั้นของพระเอก"
+ ]
+}

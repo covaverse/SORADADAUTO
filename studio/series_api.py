@@ -1,0 +1,541 @@
+"""Series Studio API (story engine v2): genres, the series wizard (pitch -> pick -> bible -> faces), episodes, shot
+retakes, trims, recuts in other looks and choosing which edit is the episode. meta.ai work runs as the app's drama
+task (one unit per turn, low priority); edits run on the studio lane. Files are found by ids only."""
+import json, os, re, shutil, time
+
+from flask import abort, jsonify, request, send_file
+
+from . import g, lane, looks
+from .routes import bp
+from .story import engine, genres
+
+SID_RE = re.compile(r"^[\w-]{1,80}$")
+CODE_RE = re.compile(r"^[A-Z]$")
+LOC_RE = re.compile(r"^L\d{1,2}$")
+STAGE_TH = {"pitch": "กำลังคิดพล็อต", "pick": "เลือกพล็อต", "bible": "กำลังเขียนไบเบิล", "cast": "ตรวจตัวละคร",
+            "faces": "กำลังทำหน้านักแสดง", "ready": "พร้อมทำตอน"}
+
+
+def _sr(sid):
+    if not SID_RE.match(sid or ""):
+        abort(404)
+    try:
+        return engine.load(sid)
+    except (OSError, ValueError):
+        abort(404)
+
+
+def _v2(sid):
+    sr = _sr(sid)
+    if sr.get("engine") != 2:
+        abort(400)
+    return sr
+
+
+def _look_ok(lid):
+    try:
+        return looks.load(lid).get("kind") == "drama"
+    except (KeyError, ValueError, OSError, TypeError):
+        return False
+
+
+def _tasks():
+    return list((g("tasks") or {}).values())
+
+
+def _task_of(job):
+    """The latest drama task of a job: {busy, status, log, error}."""
+    ts = [t for t in _tasks() if t["kind"] == "drama" and t["args"].get("job") == job]
+    if not ts:
+        return {"busy": False, "log": [], "error": None}
+    t = ts[-1]
+    busy = any(x["status"] in ("queued", "running") for x in ts)
+    return {"busy": busy, "status": t["status"], "log": list(t.get("log") or [])[-3:],
+            "error": None if busy else t.get("error")}
+
+
+def _queue(sid, job, n):
+    if engine.busy(job):
+        return None
+    tid = engine.queue(sid, job, n)
+    if tid is None:
+        abort(503)
+    return tid
+
+
+def _job_dir(job):
+    return os.path.join(g("JOBS") or os.path.join(os.path.dirname(engine.series_root()), "jobs"), job)
+
+
+def _face_url(sid, c):
+    return f"/api/studio/series/{sid}/face/{c['code']}.jpg" if c.get("model_id") and engine.has_face(c) else None
+
+
+def _public(sr, full=True):
+    sid = sr["id"]
+    v2 = sr.get("engine") == 2
+    gn = None
+    if v2:
+        try:
+            gn = genres.get(sr["genre"])
+        except KeyError:
+            gn = None
+    eps = []
+    for e in sr.get("episodes") or []:
+        t = _task_of(e["job"])
+        d = _job_dir(e["job"])
+        x = {k: e.get(k) for k in ("n", "job", "title", "status", "idea", "summary", "cliff", "duration", "look",
+                                   "paused", "error", "cover")}
+        x.update(busy=t["busy"], log=t["log"], error=e.get("error") or t.get("error"),
+                 done=e.get("status") == engine.DONE,
+                 cover_url=f"/api/studio/series/{sid}/ep/{e['n']}/cover.jpg" if os.path.exists(os.path.join(d, "cover.jpg")) else None,
+                 media_url=f"/api/studio/series/{sid}/ep/{e['n']}/final.mp4" if os.path.exists(os.path.join(d, "final.mp4")) else None)
+        eps.append(x)
+    out = {"id": sid, "title": sr.get("title"), "engine": sr.get("engine") or 1, "genre": sr.get("genre"),
+           "genre_label": (gn or {}).get("label") or sr.get("genre"), "group": (gn or {}).get("group"),
+           "era": sr.get("era"), "look": engine.look_of(sr) if v2 and gn else sr.get("look"),
+           "stage": sr.get("stage") if v2 else "ready", "stage_th": STAGE_TH.get(sr.get("stage"), "") if v2 else "",
+           "auto": sr.get("auto"), "paused": sr.get("paused"), "error": sr.get("error"), "episodes": eps,
+           "created": sr.get("created"), "targets": sr.get("targets") or {"seconds": sr.get("seconds"),
+                                                                           "shots": sr.get("shots")}}
+    try:
+        out["look_label"] = looks.load(out["look"]).get("label") if out["look"] else None
+    except (KeyError, ValueError, OSError, TypeError):
+        out["look_label"] = None
+    setup = _task_of(engine.setup_job(sid)) if v2 else {"busy": False, "log": [], "error": None}
+    out["setup"] = setup
+    out["busy"] = setup["busy"] or any(e["busy"] for e in eps)
+    if full:
+        out.update(idea=sr.get("idea"), pitches=sr.get("pitches") or [], pitch=sr.get("pitch"),
+                   bible=sr.get("bible") or {}, outline=sr.get("outline") or [], world=sr.get("world"))
+        out["cast"] = [dict({k: c.get(k) for k in ("code", "name", "role", "gender", "secret", "look", "voice")},
+                            face_url=_face_url(sid, c)) for c in sr.get("cast") or []]
+        out["locs"] = [{"code": k, "name": v.get("name"), "desc": v.get("desc"),
+                        "still_url": f"/api/studio/series/{sid}/loc/{k}.jpg" if v.get("still") else None}
+                       for k, v in sorted((sr.get("locs") or {}).items())]
+    return out
+
+
+# ---------- genres ----------
+@bp.get("/api/studio/genres")
+def story_genres():
+    out = []
+    for x in genres.all_genres():
+        out.append({k: x.get(k) for k in ("id", "label", "group", "era", "look", "blurb")}
+                   | {"tropes": (x.get("tropes") or [])[:5], "seeds": x.get("seeds") or [],
+                      "roles": [c["role"] for c in x.get("cast") or []]})
+    return jsonify({"genres": out, "groups": list(genres.GROUPS)})
+
+
+# ---------- series ----------
+@bp.get("/api/studio/series")
+def series_list():
+    root = engine.series_root()
+    out = []
+    if os.path.isdir(root):
+        for fn in sorted(os.listdir(root), reverse=True):
+            if fn.endswith(".json") and SID_RE.match(fn[:-5]):
+                try:
+                    out.append(_public(engine.load(fn[:-5]), full=False))
+                except (OSError, ValueError, KeyError):
+                    continue
+    return jsonify({"series": out})
+
+
+@bp.get("/api/studio/series/<sid>")
+def series_get(sid):
+    return jsonify(_public(_sr(sid)))
+
+
+@bp.post("/api/studio/series")
+def series_create():
+    a = request.get_json(force=True, silent=True) or {}
+    try:
+        genres.get(a.get("genre") or "")
+    except KeyError:
+        return {"error": "เลือกแนวเรื่องก่อน"}, 400
+    sr = engine.new_series(a["genre"], (a.get("idea") or "")[:600], a.get("episodes") or 8, a.get("seconds") or 110,
+                           a.get("shots"), bool(a.get("auto")), (a.get("title") or "")[:80])
+    _queue(sr["id"], engine.setup_job(sr["id"]), 0)
+    return jsonify(_public(engine.load(sr["id"])))
+
+
+@bp.post("/api/studio/series/<sid>/pitch")
+def series_pitch(sid):
+    sr = _v2(sid)
+    if engine.busy(engine.setup_job(sid)):
+        return {"error": "กำลังทำงานอยู่"}, 409
+    if sr.get("stage") not in ("pitch", "pick"):
+        return {"error": "เรื่องนี้ทำไบเบิลไปแล้ว"}, 409
+    a = request.get_json(force=True, silent=True) or {}
+    engine.update(sid, lambda s: s.update(stage="pitch", error=None,
+                                          **({"idea": a["idea"][:600]} if isinstance(a.get("idea"), str) else {})))
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/pick")
+def series_pick(sid):
+    sr = _v2(sid)
+    a = request.get_json(force=True, silent=True) or {}
+    ps = sr.get("pitches") or []
+    try:
+        i = int(a.get("i"))
+        p = dict(ps[i])
+    except (TypeError, ValueError, IndexError):
+        return {"error": "เลือกพล็อตจากรายการ"}, 400
+    if sr.get("stage") not in ("pick", "cast"):
+        return {"error": "ตอนนี้เลือกพล็อตไม่ได้"}, 409
+    if sr.get("episodes"):
+        return {"error": "เรื่องนี้เริ่มทำตอนแล้ว เปลี่ยนพล็อตไม่ได้"}, 409
+    for k in ("title", "logline", "hook"):
+        if isinstance(a.get(k), str) and a[k].strip():
+            p[k] = a[k].strip()[:400]
+    engine.update(sid, lambda s: s.update(pitch=p, title=p["title"], stage="bible", error=None))
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/retry")
+def series_retry(sid):
+    """Run the series setup again from the stage it stopped at (after an error or a pause)."""
+    sr = _v2(sid)
+    if engine.busy(engine.setup_job(sid)):
+        return {"error": "กำลังทำงานอยู่"}, 409
+    if sr.get("stage") in ("pick", "ready", "cast"):
+        engine.update(sid, lambda s: s.update(error=None, paused=None))
+        return jsonify(_public(engine.load(sid)))
+    engine.update(sid, lambda s: s.update(error=None, paused=None))
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/cast/<code>")
+def series_cast_edit(sid, code):
+    sr = _v2(sid)
+    if not CODE_RE.match(code):
+        abort(404)
+    c = next((x for x in sr.get("cast") or [] if x["code"] == code), None)
+    if not c:
+        abort(404)
+    a = request.get_json(force=True, silent=True) or {}
+    ch = {k: a[k].strip()[:400] for k in ("name", "role", "look", "voice") if isinstance(a.get(k), str) and a[k].strip()}
+    if "look" in ch and engine.has_face(c) and ch["look"] != c.get("look"):
+        return {"error": "ตัวละครนี้มีหน้าแล้ว กด 'ทำหน้าใหม่' ก่อนแก้หน้าตา"}, 409
+
+    def f(s):
+        x = next(x for x in s["cast"] if x["code"] == code)
+        x.update(ch)
+        if "look" in ch:
+            from .story import prompting
+            x["look_short"] = prompting.look_short(ch["look"])
+    engine.update(sid, f)
+    if c.get("model_id") and ("look" in ch or "name" in ch):
+        try:
+            import library
+            m = library.get("model", int(c["model_id"]))
+            if m:
+                library.save("model", {**m, **({"look": ch["look"]} if "look" in ch else {})})
+        except Exception:
+            pass
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/faces")
+def series_faces(sid):
+    sr = _v2(sid)
+    if sr.get("stage") not in ("cast", "faces", "ready"):
+        return {"error": "ทำไบเบิลให้เสร็จก่อน"}, 409
+    engine.update(sid, lambda s: s.update(stage="faces", paused=None, error=None))
+    _queue(sid, engine.setup_job(sid), 0)
+    return jsonify(_public(engine.load(sid)))
+
+
+@bp.post("/api/studio/series/<sid>/face/<code>/retake")
+def series_face_retake(sid, code):
+    sr = _v2(sid)
+    if not CODE_RE.match(code):
+        abort(404)
+    c = next((x for x in sr.get("cast") or [] if x["code"] == code), None)
+    if not c:
+        abort(404)
+    if any(_task_of(e["job"])["busy"] for e in sr.get("episodes") or []):
+        return {"error": "รอให้ตอนที่กำลังทำเสร็จก่อน"}, 409
+    if c.get("model_id"):
+        import library
+        m = library.get("model", int(c["model_id"]))
+        if m:
+            library.save("model", {**m, "photo": ""})
+    engine.update(sid, lambda s: next(x for x in s["cast"] if x["code"] == code).update(face=None))
+    return series_faces(sid)
+
+
+# ---------- episodes ----------
+@bp.post("/api/studio/series/<sid>/episode")
+def series_episode(sid):
+    sr = _v2(sid)
+    if sr.get("stage") in ("pitch", "pick", "bible") or not sr.get("cast"):
+        return {"error": "สร้างเรื่องให้เสร็จก่อน (เลือกพล็อตและทำไบเบิล)"}, 409
+    eps = sr.get("episodes") or []
+    if eps and eps[-1].get("status") != engine.DONE:
+        return {"error": f"ตอนที่ {eps[-1]['n']} ยังไม่เสร็จ ทำตอนนั้นให้จบก่อนเริ่มตอนใหม่", "n": eps[-1]["n"]}, 409
+    a = request.get_json(force=True, silent=True) or {}
+    job, n = engine.add_episode(sid, (a.get("idea") or "")[:600])
+    tid = _queue(sid, job, n)
+    return jsonify({"job": job, "n": n, "task": tid, "series": _public(engine.load(sid))})
+
+
+def _ep(sr, n):
+    e = next((x for x in sr.get("episodes") or [] if int(x.get("n") or 0) == n), None)
+    if not e:
+        abort(404)
+    return e
+
+
+@bp.post("/api/studio/series/<sid>/ep/<int:n>/resume")
+def series_resume(sid, n):
+    sr = _v2(sid)
+    e = _ep(sr, n)
+    if e.get("status") == engine.DONE:
+        return {"error": "ตอนนี้เสร็จแล้ว"}, 409
+    engine.mark(sid, n, paused=None, error=None, status="รอคิว")
+    tid = _queue(sid, e["job"], n)
+    return jsonify({"task": tid, "series": _public(engine.load(sid))})
+
+
+def _episode_json(e):
+    p = os.path.join(_job_dir(e["job"]), "episode.json")
+    if not os.path.exists(p):
+        abort(404)
+    with open(p, encoding="utf-8") as f:
+        return json.load(f), p
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>")
+def series_episode_get(sid, n):
+    sr = _sr(sid)
+    e = _ep(sr, n)
+    t = _task_of(e["job"])
+    d = _job_dir(e["job"])
+    names = {c["code"]: c.get("name") or c["code"] for c in sr.get("cast") or [] if c.get("code")}
+    if not os.path.exists(os.path.join(d, "episode.json")):  # the script is still being written
+        return jsonify({"sid": sid, "n": n, "job": e["job"], "pending": True, "title": e.get("title"), "cast": names,
+                        "status": e.get("status"), "paused": e.get("paused"), "busy": t["busy"], "log": t["log"],
+                        "error": e.get("error") or t.get("error"), "shots": [], "outs": [], "lint": [], "doctor": [],
+                        "retakes_used": 0, "look": None, "media_url": None, "cover_url": None})
+    ep, _ = _episode_json(e)
+    shots = []
+    for k, s in enumerate(ep.get("shots") or []):
+        has = bool(s.get("clip")) and os.path.exists(os.path.join(d, "clips", s["clip"]))
+        shots.append({"k": k, "n": s.get("n") or k + 1, "who": s.get("who"), "line": s.get("line"), "cam": s.get("cam"),
+                      "beat": s.get("beat"), "loc": s.get("loc"), "emo": s.get("emo"), "kw": s.get("kw"),
+                      "sfx": s.get("sfx"), "action": s.get("action"), "qa": s.get("qa"),
+                      "takes": len(s.get("takes") or []), "prompt": s.get("prompt"), "has_clip": has,
+                      "thumb": f"/api/studio/series/{sid}/ep/{n}/shot/{k}.jpg" if has else None,
+                      "media": f"/api/studio/series/{sid}/ep/{n}/shot/{k}.mp4" if has else None,
+                      "head": ((ep.get("cut") or {}).get("head_trim") or {}).get(str(s.get("n") or k + 1)),
+                      "end": ((ep.get("cut") or {}).get("end") or {}).get(str(s.get("n") or k + 1))})
+    outs = []
+    od = os.path.join(d, "edit", "out")
+    if os.path.isdir(od):
+        for fn in sorted(os.listdir(od)):
+            if fn.endswith(".mp4") and _look_ok(fn[:-4]):
+                outs.append(fn[:-4])
+    return jsonify({"sid": sid, "n": n, "job": e["job"], "title": ep.get("title"), "hook": ep.get("hook"),
+                    "cast": names, "paused": e.get("paused"),
+                    "summary": ep.get("summary"), "cliff": ep.get("cliff"), "caption": ep.get("caption"),
+                    "lint": ep.get("lint") or [], "doctor": ep.get("doctor") or [], "parse": ep.get("parse"),
+                    "retakes_used": ep.get("retakes_used") or 0, "look": ep.get("out") or ep.get("look"),
+                    "outs": outs, "status": e.get("status"), "busy": t["busy"], "log": t["log"],
+                    "error": e.get("error") or t.get("error"), "shots": shots,
+                    "media_url": f"/api/studio/series/{sid}/ep/{n}/final.mp4" if os.path.exists(os.path.join(d, "final.mp4")) else None,
+                    "cover_url": f"/api/studio/series/{sid}/ep/{n}/cover.jpg" if os.path.exists(os.path.join(d, "cover.jpg")) else None})
+
+
+def _idle_ep(sid, n):
+    sr = _v2(sid)
+    e = _ep(sr, n)
+    if _task_of(e["job"])["busy"]:
+        abort(409)
+    return sr, e
+
+
+@bp.post("/api/studio/series/<sid>/ep/<int:n>/shot/<int:k>/retake")
+def series_shot_retake(sid, n, k):
+    sr, e = _idle_ep(sid, n)
+    ep, p = _episode_json(e)
+    if not 0 <= k < len(ep.get("shots") or []):
+        abort(404)
+    s = ep["shots"][k]
+    if s.get("clip"):
+        s.setdefault("takes", [])
+        if not any(t.get("clip") == s["clip"] for t in s["takes"]):
+            s["takes"].append({"clip": s["clip"], "t": round(time.time())})
+    s["clip"] = None
+    s["user_retake"] = True
+    engine.save_ep(os.path.dirname(p), ep)
+    engine.mark(sid, n, status="รอคิว", paused=None, error=None)
+    tid = _queue(sid, e["job"], n)
+    return jsonify({"task": tid})
+
+
+@bp.post("/api/studio/series/<sid>/ep/<int:n>/trim")
+def series_trim(sid, n):
+    """{k, head, end}: seconds into the shot's clip where the edit starts and stops (null clears)."""
+    sr, e = _idle_ep(sid, n)
+    ep, p = _episode_json(e)
+    a = request.get_json(force=True, silent=True) or {}
+    try:
+        k = int(a.get("k"))
+        s = ep["shots"][k]
+    except (TypeError, ValueError, IndexError, KeyError):
+        abort(400)
+    key = str(s.get("n") or k + 1)
+    cut = ep.setdefault("cut", {})
+    for name, field in (("head", "head_trim"), ("end", "end")):
+        if name in a:
+            v = a[name]
+            if v is None:
+                (cut.get(field) or {}).pop(key, None)
+            else:
+                try:
+                    v = round(max(0.0, min(30.0, float(v))), 2)
+                except (TypeError, ValueError):
+                    abort(400)
+                cut.setdefault(field, {})[key] = v
+    engine.save_ep(os.path.dirname(p), ep)
+    return jsonify({"ok": True, "cut": cut})
+
+
+@bp.post("/api/studio/series/<sid>/ep/<int:n>/recut")
+def series_recut(sid, n):
+    """Edit the episode again in a look (studio lane, no meta.ai): edit/out/<look>.mp4; final.mp4 is untouched."""
+    sr, e = _idle_ep(sid, n)
+    a = request.get_json(force=True, silent=True) or {}
+    lid = a.get("look") or engine.look_of(sr)
+    try:
+        lk = looks.load(lid)
+    except (KeyError, ValueError, OSError):
+        abort(400)
+    if lk.get("kind") != "drama":
+        abort(400)
+    if lane.busy("recut", e["job"] + ":" + lid):
+        return {"ok": True, "already": True}
+    tid = lane.submit("recut", {"jobid": e["job"], "look": lid, "replan": True}, priority=4, key=e["job"] + ":" + lid)
+    return jsonify({"task": tid})
+
+
+@bp.post("/api/studio/series/<sid>/ep/<int:n>/use")
+def series_use(sid, n):
+    """Make edit/out/<look>.mp4 the episode's final.mp4 (the posted file); not once it is scheduled or posted."""
+    sr, e = _idle_ep(sid, n)
+    a = request.get_json(force=True, silent=True) or {}
+    lid = a.get("look") or ""
+    if not _look_ok(lid):
+        abort(400)
+    d = _job_dir(e["job"])
+    src = os.path.join(d, "edit", "out", f"{lid}.mp4")
+    if not os.path.exists(src):
+        return {"error": "ยังไม่ได้ตัดต่อลุคนี้"}, 409
+    try:
+        from .library import index
+        st = (index._posts().get((e["job"], 0)) or ("none",))[0]
+    except Exception:
+        st = "none"
+    if st != "none":
+        return {"error": "ตอนนี้ตั้งเวลาหรือโพสต์ไปแล้ว เปลี่ยนไฟล์ไม่ได้"}, 409
+    shutil.copyfile(src, os.path.join(d, "final.mp4"))
+    try:
+        from .editkit import ff
+        ff.run(["-ss", "1.7", "-i", src, "-frames:v", "1", "-q:v", "2", os.path.join(d, "cover.jpg")])
+    except Exception:
+        pass
+    ep, p = _episode_json(e)
+    ep["out"] = lid
+    engine.save_ep(d, ep)
+    engine.mark(sid, n, look=lid)
+    return jsonify({"ok": True, "look": lid})
+
+
+# ---------- files ----------
+def _send(path, mime):
+    if not path or not os.path.isfile(path):
+        abort(404)
+    r = send_file(path, mimetype=mime, conditional=True, max_age=0)
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+@bp.get("/api/studio/series/<sid>/face/<code>.jpg")
+def series_face(sid, code):
+    sr = _sr(sid)
+    if not CODE_RE.match(code):
+        abort(404)
+    c = next((x for x in sr.get("cast") or [] if x["code"] == code), None)
+    if not c or not c.get("model_id"):
+        abort(404)
+    import library
+    return _send(library.photo_path(library.get("model", int(c["model_id"]))), "image/jpeg")
+
+
+@bp.get("/api/studio/series/<sid>/loc/<loc>.jpg")
+def series_loc(sid, loc):
+    _sr(sid)
+    if not LOC_RE.match(loc):
+        abort(404)
+    return _send(os.path.join(engine.sdir(sid), "locs", f"{loc}.jpg"), "image/jpeg")
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>/cover.jpg")
+def series_ep_cover(sid, n):
+    e = _ep(_sr(sid), n)
+    return _send(os.path.join(_job_dir(e["job"]), "cover.jpg"), "image/jpeg")
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>/final.mp4")
+def series_ep_final(sid, n):
+    e = _ep(_sr(sid), n)
+    return _send(os.path.join(_job_dir(e["job"]), "final.mp4"), "video/mp4")
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>/out/<lid>.mp4")
+def series_ep_out(sid, n, lid):
+    e = _ep(_sr(sid), n)
+    if not _look_ok(lid):
+        abort(404)
+    return _send(os.path.join(_job_dir(e["job"]), "edit", "out", f"{lid}.mp4"), "video/mp4")
+
+
+def _shot_clip(sid, n, k):
+    sr = _sr(sid)
+    e = _ep(sr, n)
+    ep, _ = _episode_json(e)
+    if not 0 <= k < len(ep.get("shots") or []):
+        abort(404)
+    s = ep["shots"][k]
+    d = _job_dir(e["job"])
+    if not s.get("clip") or os.path.basename(s["clip"]) != s["clip"]:
+        abort(404)
+    return d, s
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>/shot/<int:k>.mp4")
+def series_shot_media(sid, n, k):
+    d, s = _shot_clip(sid, n, k)
+    return _send(os.path.join(d, "clips", s["clip"]), "video/mp4")
+
+
+@bp.get("/api/studio/series/<sid>/ep/<int:n>/shot/<int:k>.jpg")
+def series_shot_thumb(sid, n, k):
+    d, s = _shot_clip(sid, n, k)
+    clip = os.path.join(d, "clips", s["clip"])
+    tdir = os.path.join(d, "edit", "thumbs")
+    os.makedirs(tdir, exist_ok=True)
+    out = os.path.join(tdir, os.path.splitext(s["clip"])[0] + ".jpg")
+    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(clip):
+        from .editkit import ff
+        try:
+            ff.run(["-ss", "1.2", "-i", clip, "-frames:v", "1", "-vf", "scale=270:480", "-q:v", "4", out])
+        except Exception:
+            abort(404)
+    return _send(out, "image/jpeg")

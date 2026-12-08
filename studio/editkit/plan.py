@@ -6,7 +6,7 @@ output timeline. Every length is a whole number of frames (24 fps) so sound and 
 import json, os, re, statistics
 
 from .. import looks as L
-from . import analyze, grade, motion, textkit
+from . import analyze, grade, motion, sound, textkit
 
 VERSION = 1
 FPS = 24
@@ -126,7 +126,9 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
               "gain_db": round(max(-12.0, min(12.0, float(au.get("dialog_lufs", -18)) - a["lufs"])), 2)
               if a.get("lufs") is not None else 0.0,
               "line_t": a.get("line_t"), "speech": a.get("speech"), "trans_in": "cut", "tint": None,
-              "cliff": None, "score": a.get("score"), "flags": a.get("flags") or []}
+              "cliff": None, "score": a.get("score"), "flags": a.get("flags") or [],
+              # story engine v2 scripts name a key word and a sound for each shot
+              "kw": (s.get("kw") or "").strip(), "sfx_line": (s.get("sfx") or "").strip()}
         if b.get("freeze"):
             sh["cliff"] = {"freeze": float(b["freeze"]), "zoom": float(b.get("zoom", 1.08)),
                            "desat": float(b.get("desat", 0.5))}
@@ -207,6 +209,8 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         t0, live = sh["t0"], sh["t0"] + sh["nh"] / FPS
         if b.get("sfx") and not sh["cliff"]:
             sfx.append({"name": b["sfx"], "at": round(live, 3), "gain": float(b.get("sfx_gain", -10))})
+        elif sh.get("sfx_line") in sound.SFX and not sh["cliff"]:  # the script's sound, where the beat has none
+            sfx.append({"name": sh["sfx_line"], "at": round(live, 3), "gain": -12.0})
         if sh.get("name"):
             d = {"name": sh["name"]["name"], "role": sh["name"]["role"], "variant": variant, "seal": ""}
             nt = [float(x) for x in nc.get("timing", (0.45, 0.55, 0.3))]
@@ -300,7 +304,7 @@ def build_subs(out, st, ep, by):
             s, e = max(s, live0), min(e, live1 + 0.25)
             if e - s < 0.3:
                 continue
-            kws = [k for k in kw_all if k and any(k in ln for ln in p["lines"])]
+            kws = [k for k in kw_all + ([sh["kw"]] if sh.get("kw") else []) if k and any(k in ln for ln in p["lines"])]
             events.append({"s": round(s, 3), "e": round(e, 3), "lines": p["lines"], "kw": kws, "shot": sh["i"]})
     events.sort(key=lambda e: e["s"])
     for a, b in zip(events, events[1:]):

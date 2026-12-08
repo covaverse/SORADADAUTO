@@ -1,0 +1,73 @@
+{
+ "id": "cn_xianxia",
+ "label": "กำลังภายใน เซียน",
+ "group": "จีน",
+ "era": "ancient",
+ "look": "drama_palace",
+ "blurb": "ศิษย์ที่ถูกขับจากสำนักพบคัมภีร์ต้องห้าม เส้นทางสู่ความเป็นเซียนเริ่มจากความแค้น",
+ "style": {
+  "short": "Chinese wuxia fantasy drama, misty mountains, flowing robes",
+  "long": "Chinese wuxia fantasy drama, misty mountain sect with cliffside pavilions, waterfalls, bamboo forest, flowing robes in the wind, soft glowing light, cool jade and silver palette, epic cinematic look"
+ },
+ "speech": "สำนวนซีรีส์จีนโบราณพากย์ไทย ใช้ ข้า/เจ้า/ท่าน เรียกผู้สูงศักดิ์ว่า ท่านพี่ ฝ่าบาท ท่านหญิง คุณชาย ประโยคสั้น คม มีน้ำหนัก ไม่ใช้คำสมัยใหม่หรือภาษาอังกฤษ ใช้คำ ศิษย์พี่ ศิษย์น้อง อาจารย์ สำนัก ลมปราณ",
+ "tropes": [
+  "ศิษย์ถูกใส่ร้ายและขับไล่",
+  "คัมภีร์/พลังต้องห้าม",
+  "ศิษย์พี่ทรยศ",
+  "อาจารย์ที่มีความลับ",
+  "ประลองยุทธ์",
+  "พันธนาการโชคชะตา"
+ ],
+ "pacing": "ทุกตอนมีการเผชิญหน้าที่ใช้พลัง/ฝีมือ (แสดงผ่านท่าทางและแสง ไม่ใช่เลือด) และค่อยๆ เปิดความลับของสำนัก",
+ "ladder": [
+  "ถูกใส่ร้ายและขับจากสำนัก",
+  "พบคัมภีร์หรือพลังลับ",
+  "กลับไปเผชิญศิษย์พี่",
+  "ประลองครั้งแรก",
+  "อาจารย์เปิดความลับครึ่งเดียว",
+  "ศัตรูใหญ่ปรากฏ",
+  "เสียสละครั้งใหญ่",
+  "ก้าวสู่ขั้นใหม่และรู้ชะตากรรมที่แท้จริง"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 2,
+  "MCU": 3,
+  "OTS": 1,
+  "TWO": 1,
+  "WIDE": 3
+ },
+ "voices": {
+  "lead_m": "steady young man's voice, determined",
+  "lead_f": "cool clear woman's voice, aloof",
+  "elder": "deep old master's voice, slow and wise",
+  "villain_m": "smooth arrogant man's voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "พระเอก ศิษย์ที่ถูกขับไล่",
+   "look": "Chinese man, 22, determined eyes, long black hair in a high ponytail, worn grey martial robe"
+  },
+  {
+   "role": "นางเอก ศิษย์หญิงอัจฉริยะ",
+   "look": "Chinese woman, 21, cold beautiful face, long straight hair with a silver ribbon, white flowing robe"
+  },
+  {
+   "role": "ศิษย์พี่ผู้ทรยศ",
+   "look": "Chinese man, 25, handsome arrogant face, hair in a gold crown, dark blue robe"
+  },
+  {
+   "role": "อาจารย์เจ้าสำนัก",
+   "look": "Chinese man, 60, long white beard, grey hair in a topknot, simple white robe"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "ศิษย์ที่ไร้พลังที่สุดในสำนักถูกโยนลงหุบเหวต้องห้าม แต่เสียงหนึ่งในเหวพูดกับเขา"
+ ]
+}

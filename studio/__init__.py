@@ -53,5 +53,10 @@ def setup(app, globs):
     except Exception as e:
         print("studio: restyle watcher not started:", e)
     wraps.install()
+    try:  # story engine v2: resume drama episodes cut off by a restart, and paused ones once quota allows
+        from .story import engine
+        engine.start_ticker()
+    except Exception as e:
+        print("studio: story ticker not started:", e)
     CTX["on"] = True
     print("studio: on" + (f" ({len(CTX['problems'])} contract warnings)" if CTX["problems"] else ""), flush=True)

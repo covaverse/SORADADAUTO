@@ -1,0 +1,66 @@
+{
+ "id": "kr_romance",
+ "label": "ซีรีส์เกาหลีโรแมนติก",
+ "group": "เกาหลี",
+ "era": "modern",
+ "look": "drama_kdrama",
+ "blurb": "ทายาทแชโบลเย็นชากับผู้หญิงธรรมดาที่ไม่ยอมใคร ความรักค่อยๆ ก่อตัวใต้ร่มคันเดียว",
+ "style": {
+  "short": "Korean romance drama, soft pastel light, Seoul cafe",
+  "long": "Korean romance drama, Seoul rooftop and cosy cafe, cherry blossoms or rain, soft diffused light, shallow depth of field, clean pastel colour grade, gentle cinematic look"
+ },
+ "speech": "สำนวนซีรีส์เกาหลีพากย์ไทย นุ่มนวล อบอุ่น มีประโยคซึ้งให้จำ เรียกกันว่า คุณ/นาย/เธอ",
+ "tropes": [
+  "แฟนปลอม/สัญญา",
+  "ทายาทแชโบลเย็นชา",
+  "รักแรกที่กลับมา",
+  "ความลับในอดีต",
+  "slow burn",
+  "ร่มคันเดียว ฝนตก"
+ ],
+ "pacing": "ความรักค่อยๆ ก่อตัว มีจังหวะหยุดมองตากันในช็อตสำคัญ ทุกตอนจบด้วยโมเมนต์ใจเต้นหรือการเปิดความลับ",
+ "ladder": [
+  "พบกันแบบไม่ประทับใจ",
+  "ถูกบังคับให้ทำงานด้วยกัน",
+  "เห็นอีกมุมของกันและกัน",
+  "รักแรกกลับมา",
+  "ความลับในอดีตเชื่อมสองคน",
+  "ครอบครัวขัดขวาง",
+  "แยกกัน",
+  "สารภาพรัก"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 1,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 3,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "bright warm young woman's voice",
+  "lead_m": "soft low man's voice, gentle but distant",
+  "default": "natural voice, gentle tone"
+ },
+ "cast": [
+  {
+   "role": "นางเอกบาริสต้าใจสู้",
+   "look": "Korean woman, 25, natural makeup, shoulder-length brown hair, cream knit sweater"
+  },
+  {
+   "role": "ทายาทแชโบลเย็นชา",
+   "look": "Korean man, 28, pale skin, soft black hair over the forehead, long camel coat"
+  },
+  {
+   "role": "รักแรกที่กลับมา",
+   "look": "Korean woman, 27, elegant face, long black hair, white blouse and trench coat"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อหรือหน้าตาดารา/ซีรีส์จริง",
+  "ห้ามเนื้อหาทางเพศ"
+ ],
+ "seeds": [
+  "ผู้ชายแปลกหน้าเข้ามาในร้านกาแฟตอนฝนตก ขอให้นางเอกเป็นแฟนปลอมแค่หนึ่งชั่วโมง"
+ ]
+}

@@ -1,0 +1,67 @@
+{
+ "id": "cn_transmigration",
+ "label": "ทะลุมิติ",
+ "group": "จีน",
+ "era": "ancient",
+ "look": "drama_palace",
+ "blurb": "สาวออฟฟิศยุคนี้ตื่นมาในร่างคุณหนูโบราณที่ถูกทุกคนเกลียด ใช้ความรู้สมัยใหม่พลิกชีวิต",
+ "style": {
+  "short": "Chinese historical costume drama, bright courtyard, colourful hanfu",
+  "long": "Chinese historical costume drama, bright courtyard with peach blossoms, wooden pavilions, market street with banners, warm daylight, colourful silk hanfu, lively cinematic look"
+ },
+ "speech": "สำนวนซีรีส์จีนโบราณพากย์ไทย ใช้ ข้า/เจ้า/ท่าน เรียกผู้สูงศักดิ์ว่า ท่านพี่ ฝ่าบาท ท่านหญิง คุณชาย ประโยคสั้น คม มีน้ำหนัก ไม่ใช้คำสมัยใหม่หรือภาษาอังกฤษ แต่นางเอกเผลอพูดสำนวนคนยุคนี้บ้างจนคนรอบตัวงง (ตลกเบาๆ)",
+ "tropes": [
+  "วิญญาณคนยุคใหม่ในร่างโบราณ",
+  "เจ้าของร่างเดิมถูกเกลียด",
+  "ใช้ความรู้สมัยใหม่ (แพทย์ ค้าขาย สูตรอาหาร)",
+  "คู่หมั้นที่เคยรังเกียจเริ่มสนใจ",
+  "ระบบลึกลับ/ภารกิจ",
+  "ความต่างวัฒนธรรมที่ตลก"
+ ],
+ "pacing": "ผสมความตลกจากช่องว่างยุคสมัยกับความดราม่า ทุกตอนนางเอกแก้ปัญหาด้วยความรู้สมัยใหม่ 1 อย่าง",
+ "ladder": [
+  "ตื่นในร่างใหม่กลางสถานการณ์คับขัน",
+  "รู้ว่าเจ้าของร่างถูกเกลียดเพราะอะไร",
+  "ใช้ความรู้สมัยใหม่ครั้งแรก ทุกคนตะลึง",
+  "คู่หมั้นเปลี่ยนท่าที",
+  "ศัตรูสงสัยว่าเป็นคนละคน",
+  "ความลับของร่างเดิมถูกเปิด",
+  "ทางกลับโลกเดิมปรากฏ",
+  "นางเอกเลือกอยู่ต่อ และเจอวิกฤตใหญ่"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 1,
+  "MCU": 4,
+  "OTS": 2,
+  "TWO": 2,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "lively young woman's voice, quick and witty",
+  "lead_m": "calm proud man's voice",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "นางเอก วิญญาณสาวออฟฟิศในร่างคุณหนู",
+   "look": "Chinese woman, 20, expressive eyes, black hair half-up with a red ribbon, orange and white hanfu"
+  },
+  {
+   "role": "คู่หมั้นคุณชายหยิ่ง",
+   "look": "Chinese man, 24, fair handsome face, long hair in a white jade crown, white scholar's robe"
+  },
+  {
+   "role": "ญาติผู้หญิงจอมวางแผน",
+   "look": "Chinese woman, 19, pretty sly face, elaborate bun with butterfly hairpins, lilac hanfu"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "สาวออฟฟิศหลับคาโต๊ะ ตื่นมาในร่างคุณหนูที่กำลังจะถูกบังคับดื่มยาพิษต่อหน้าทั้งจวน"
+ ]
+}

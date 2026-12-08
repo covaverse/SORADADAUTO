@@ -1,0 +1,72 @@
+{
+ "id": "cn_palace",
+ "label": "วังหลัง ชิงอำนาจ",
+ "group": "จีน",
+ "era": "ancient",
+ "look": "drama_palace",
+ "blurb": "สาวใช้ธรรมดาเข้าวังหลัง ทุกก้าวคือกับดัก และทุกรอยยิ้มอาจเป็นยาพิษ",
+ "style": {
+  "short": "Chinese imperial palace drama, red walls, golden throne hall",
+  "long": "Chinese imperial palace drama, vermilion walls and golden roof tiles, silk curtains, incense smoke, throne hall with dragon pillars, soft candlelight, rich red gold and jade palette, cinematic"
+ },
+ "speech": "สำนวนซีรีส์จีนโบราณพากย์ไทย ใช้ ข้า/เจ้า/ท่าน เรียกผู้สูงศักดิ์ว่า ท่านพี่ ฝ่าบาท ท่านหญิง คุณชาย ประโยคสั้น คม มีน้ำหนัก ไม่ใช้คำสมัยใหม่หรือภาษาอังกฤษ ในวังใช้ ฝ่าบาท พระสนม หม่อมฉัน กระหม่อม",
+ "tropes": [
+  "สนมชิงรักฮ่องเต้",
+  "ยาพิษในน้ำชา",
+  "นางกำนัลผู้ภักดี",
+  "ฮองเฮาวางแผนลับ",
+  "ใส่ร้ายด้วยตุ๊กตาคุณไสย",
+  "ตั้งครรภ์ในวังคืออันตราย"
+ ],
+ "pacing": "ทุกตอนมีแผนร้ายหนึ่งแผน นางเอกต้องจับได้ทันและพลิกกลับอย่างแนบเนียน จบด้วยการเปิดแผนที่ใหญ่กว่า",
+ "ladder": [
+  "เข้าวัง ถูกกลั่นแกล้งวันแรก",
+  "รอดจากยาพิษครั้งแรก",
+  "ได้รับความสนใจจากฮ่องเต้",
+  "ฮองเฮาเริ่มเล็งเป้า",
+  "พันธมิตรถูกฆ่า/หายตัว",
+  "นางเอกถูกใส่ร้ายต่อหน้าราชสำนัก",
+  "พลิกคดีด้วยหลักฐานลับ",
+  "ขึ้นเป็นสนมเอก และเจอศัตรูตัวจริง"
+ ],
+ "cams": {
+  "CU": 4,
+  "ECU": 2,
+  "MCU": 3,
+  "OTS": 2,
+  "TWO": 1,
+  "WIDE": 2
+ },
+ "voices": {
+  "lead_f": "soft clear young woman's voice, careful and polite",
+  "villain_f": "silky older woman's voice, sweet but threatening",
+  "lead_m": "deep regal man's voice, slow",
+  "default": "natural voice, clear Thai diction"
+ },
+ "cast": [
+  {
+   "role": "นางเอก สาวใช้ที่ฉลาดเกินตัว",
+   "look": "Chinese woman, 18, gentle face, black hair in a simple maid's bun, pale green palace maid hanfu"
+  },
+  {
+   "role": "ฮองเฮาผู้วางแผน",
+   "look": "Chinese woman, 35, regal face, tall golden phoenix headdress, crimson imperial robe"
+  },
+  {
+   "role": "ฮ่องเต้หนุ่ม",
+   "look": "Chinese man, 28, noble face, black hair in a golden crown, yellow dragon robe"
+  },
+  {
+   "role": "นางกำนัลคู่ใจ",
+   "look": "Chinese woman, 17, round face, two small buns, light pink maid hanfu"
+  }
+ ],
+ "taboo": [
+  "ห้ามใช้ชื่อ เรื่อง หรือหน้าตาของดารา ซีรีส์ นิยายที่มีอยู่จริง",
+  "ห้ามภาพเลือดสาด การทำร้ายร่างกายจริงจัง หรือเนื้อหาทางเพศ",
+  "ห้ามดูหมิ่นชาติ ศาสนา หรือกลุ่มคนจริง"
+ ],
+ "seeds": [
+  "สาวใช้ที่ชงชาให้ฮองเฮาเห็นยาพิษในถ้วยของสนมคนโปรด และมีเวลาแค่สามลมหายใจที่จะตัดสินใจ"
+ ]
+}

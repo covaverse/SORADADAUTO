@@ -1,0 +1,65 @@
+{
+ "id": "mystery",
+ "label": "สืบสวน ปริศนา",
+ "group": "อื่นๆ",
+ "era": "modern",
+ "look": "drama_mystery",
+ "blurb": "ทุกตอนมีเบาะแส และทุกคนในห้องมีเหตุผลที่จะโกหก",
+ "style": {
+  "short": "modern mystery thriller, dim office, hard contrast light",
+  "long": "modern mystery thriller, dim detective office and rainy city streets at night, neon reflections, hard contrast lighting, cold teal and amber palette, tense cinematic framing"
+ },
+ "speech": "ภาษาพูดคม กระชับ แบบนักสืบ มีคำถามที่ทำให้คนดูคิดตาม",
+ "tropes": [
+  "เบาะแสที่คนดูเห็นแต่ตัวละครไม่เห็น",
+  "ผู้ต้องสงสัยหลายคน",
+  "คนใกล้ตัวคือคนร้าย",
+  "พยานโกหก",
+  "นาฬิกานับถอยหลัง"
+ ],
+ "pacing": "ทุกตอนเปิดเบาะแสใหม่ 1 อย่างและตัดผู้ต้องสงสัย 1 คน จบด้วยหลักฐานที่พลิกทุกอย่าง",
+ "ladder": [
+  "คดีเกิด",
+  "ผู้ต้องสงสัยแรก",
+  "เบาะแสหลอก",
+  "พยานหายตัว",
+  "นักสืบถูกสงสัยเอง",
+  "แรงจูงใจที่แท้จริง",
+  "กับดักจับคนร้าย",
+  "เฉลย และคดีใหม่"
+ ],
+ "cams": {
+  "CU": 3,
+  "ECU": 3,
+  "MCU": 3,
+  "OTS": 3,
+  "TWO": 1,
+  "WIDE": 1
+ },
+ "voices": {
+  "lead_f": "sharp focused woman's voice",
+  "lead_m": "calm analytical man's voice",
+  "default": "natural voice, tense"
+ },
+ "cast": [
+  {
+   "role": "นักสืบหญิงช่างสังเกต",
+   "look": "Thai woman, 30, sharp eyes, low ponytail, dark trench coat"
+  },
+  {
+   "role": "ผู้ช่วยหนุ่ม",
+   "look": "Thai man, 26, friendly face, messy hair, hoodie"
+  },
+  {
+   "role": "ผู้ต้องสงสัยที่ดูดีเกินไป",
+   "look": "Thai man, 40, neat beard, expensive navy suit"
+  }
+ ],
+ "taboo": [
+  "ห้ามภาพศพหรือความรุนแรงโจ่งแจ้ง",
+  "ห้ามใช้คดีจริง"
+ ],
+ "seeds": [
+  "นาฬิกาทุกเรือนในคฤหาสน์หยุดเวลาเดียวกัน คือนาทีที่เจ้าของบ้านหายตัวไป"
+ ]
+}
