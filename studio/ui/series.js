@@ -14,7 +14,7 @@ const POSTER = {
   drama_kdrama: ['#f3e6e1', '#3a2630'], drama_horror: ['#0e1511', '#cfe6c9'], drama_mystery: ['#0f1a2b', '#d5e1f4'],
   drama_comedy: ['#ffcf3d', '#3a2a10'], drama_classic: ['#1e1828', '#ffffff'],
 };
-const posterStyle = look => { const [b, f] = POSTER[look] || POSTER.drama_classic; return `--pb:${b};--pf:${f}`; };
+export const posterStyle = look => { const [b, f] = POSTER[look] || POSTER.drama_classic; return `--pb:${b};--pf:${f}`; };
 
 export default {
   title: 'Series',
@@ -23,7 +23,7 @@ export default {
   async render(view, ctx) {
     stop();
     const p = ctx.params;
-    if (p.new) return wizard(view);
+    if (p.new) return wizard(view, p.genre);
     if (p.id && SID.test(p.id)) {
       if (p.ep && /^\d{1,3}$/.test(p.ep)) return episode(view, p.id, Number(p.ep));
       return series(view, p.id);
@@ -113,7 +113,7 @@ function seriesTile(s) {
 }
 
 // ---------- new series ----------
-async function wizard(view) {
+async function wizard(view, preset) {
   let gs;
   try {
     gs = await api('/api/studio/genres');
@@ -150,6 +150,11 @@ async function wizard(view) {
         h('label', { class: 'check' }, 'ความยาวต่อตอน ', lenSel),
         h('label', { class: 'check' }, auto, 'ทำต่อจนได้ตอนที่ 1 เลย (ใช้พล็อตแรก ไม่รอเลือก)'))),
     h('div', { class: 'make-bar' }, sum, goBtn));
+  const chosen = preset && gs.genres.find(g => g.id === preset);   // from Creator Hub: "start a series of this genre"
+  if (chosen) {
+    pick(chosen);
+    view.querySelector(`[data-g="${chosen.id}"]`)?.scrollIntoView({ block: 'center' });
+  }
 
   function pick(g) {
     st.genre = g.id;
@@ -342,10 +347,10 @@ function bibleSection(s) {
 }
 
 // ---------- one episode ----------
-const FLAG_TH = { no_speech: 'ไม่ได้ยินเสียงพูด', line_off: 'พูดไม่ตรงบท', voice_off: 'เสียงไม่เหมือนช็อตอื่น', morph: 'เปิดด้วยภาพรูปอ้างอิง',
+export const FLAG_TH = { no_speech: 'ไม่ได้ยินเสียงพูด', line_off: 'พูดไม่ตรงบท', voice_off: 'เสียงไม่เหมือนช็อตอื่น', morph: 'เปิดด้วยภาพรูปอ้างอิง',
   head_word: '' };
 const LANG_TH = { zh: 'จีน', en: 'อังกฤษ', ja: 'ญี่ปุ่น', ko: 'เกาหลี', lo: 'ลาว', km: 'เขมร', vi: 'เวียดนาม', my: 'พม่า', id: 'อินโดนีเซีย', ms: 'มลายู' };
-const flagTh = f => f.startsWith('lang_') ? `ไม่ใช่ภาษาไทย (${LANG_TH[f.slice(5)] || f.slice(5)})` : (FLAG_TH[f] ?? f);
+export const flagTh = f => f.startsWith('lang_') ? `ไม่ใช่ภาษาไทย (${LANG_TH[f.slice(5)] || f.slice(5)})` : (FLAG_TH[f] ?? f);
 
 async function episode(view, sid, n) {
   const root = h('div', { class: 'ser' });

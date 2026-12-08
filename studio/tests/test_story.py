@@ -248,6 +248,45 @@ class Genres(unittest.TestCase):
         self.assertNotEqual(genres.voice_for(GN, "นางเอก", "f"), genres.voice_for(GN, "พระเอก", "m"))
 
 
+# ---------- new cast never takes a model id a clip format points at ----------
+class ModelIds(unittest.TestCase):
+    def setUp(self):
+        import catalog
+        warnings.simplefilter("ignore", ResourceWarning)
+        self.tmp = tempfile.mkdtemp(prefix="story-ids-")
+        p = mock.patch.object(catalog, "DB", os.path.join(self.tmp, "catalog.db"))
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _new(self, name):
+        import library
+        engine.skip_reserved_model_ids()
+        return library.save("model", {"name": name, "look": "a face", "face": 1, "kind": "drama"})
+
+    def test_formats_point_at_their_models(self):
+        ids = engine.preset_model_ids()
+        self.assertTrue({2, 6, 11, 13} <= ids, ids)   # hands_male, presenter_me, bow, reno_character
+
+    def test_cast_skips_reserved_ids(self):
+        import library
+        with mock.patch.object(engine, "preset_model_ids", lambda: {5, 11, 13}):
+            library.models()                                       # the app seeds models 1-3
+            for i in range(4):
+                library.save("model", {"name": f"m{i}", "look": "x", "face": 0})   # 4..7, made by the app itself
+            got = [self._new(f"c{i}") for i in range(5)]
+        self.assertEqual(got, [8, 9, 10, 12, 14])
+        self.assertNotIn(11, {m["id"] for m in library.models()})
+
+    def test_an_existing_reserved_model_is_left_alone(self):
+        import library
+        with mock.patch.object(engine, "preset_model_ids", lambda: {4}):
+            library.models()
+            mid = library.save("model", {"name": "presenter", "look": "x", "face": 1})   # the format's own model
+            self.assertEqual(mid, 4)
+            self.assertEqual(self._new("cast"), 5)
+
+
 # ---------- a whole series offline ----------
 def _clip(path, seconds=6):
     from studio.editkit import ff

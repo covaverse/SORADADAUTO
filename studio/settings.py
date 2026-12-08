@@ -46,8 +46,79 @@ def get(key, default=None):
     return cur
 
 
+def _num(lo, hi, integer=True):
+    def f(v):
+        if isinstance(v, bool):
+            raise ValueError
+        x = int(v) if integer else float(v)
+        if not lo <= x <= hi:
+            raise ValueError
+        return x
+    return f
+
+
+def _choice(*ok):
+    def f(v):
+        if v not in ok:
+            raise ValueError
+        return v
+    return f
+
+
+def _bool(v):
+    if not isinstance(v, bool):
+        raise ValueError
+    return v
+
+
+def _look(kind, *extra):
+    def f(v):
+        if v in extra:
+            return v
+        from . import looks
+        if looks.load(v).get("kind") != kind:
+            raise ValueError
+        return v
+    return f
+
+
+# what each setting may hold; a change that does not fit is left out (the old value stays)
+CHECK = {
+    "ui": _choice("studio", "classic"),
+    "theme": _choice("light", "dark"),
+    "product_look": _look("product", "classic"),
+    "drama_look": _look("drama", "auto"),
+    "quota": {"drama_daily_shots": _num(0, 200), "product_reserve": _num(0, 200),
+              "drama_only_when_idle": _bool, "max_retakes": _num(0, 10)},
+    "music": {"enabled": _bool, "gain_db": _num(-40, -6, integer=False)},
+    "max_mb": _num(10, 49),
+}
+
+
+def checked(changes, check=CHECK):
+    """Only the changes that are known settings with allowed values."""
+    out = {}
+    for k, v in (changes or {}).items():
+        rule = check.get(k)
+        if rule is None:
+            continue
+        if isinstance(rule, dict):
+            if isinstance(v, dict):
+                sub = checked(v, rule)
+                if sub:
+                    out[k] = sub
+            continue
+        try:
+            out[k] = rule(v)
+        except (TypeError, ValueError, KeyError, OSError):
+            continue
+    return out
+
+
 def save(changes):
-    """Merge changes into the saved settings (only keys that exist in DEFAULTS)."""
+    """Merge changes into the saved settings (only known keys with allowed values)."""
+    changes = checked(changes)
+
     def clean(base, over):
         return {k: (clean(base[k], v) if isinstance(base[k], dict) and isinstance(v, dict) else v)
                 for k, v in (over or {}).items() if k in base}

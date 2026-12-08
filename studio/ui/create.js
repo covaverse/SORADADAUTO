@@ -53,10 +53,12 @@ export default {
       return;
     }
     const styles = stock.styles || [];
+    const p = ctx.params;   // Creator Hub's guide opens this page with a format (style) or a story angle chosen
     const st = {
-      style: styles.some(s => s.key === saved('ez:style')) ? saved('ez:style') : (styles[0] && styles[0].key),
+      style: styles.some(s => s.key === p.style) ? p.style
+        : styles.some(s => s.key === saved('ez:style')) ? saved('ez:style') : (styles[0] && styles[0].key),
       look: saved('studio.look', 'classic'),
-      angle: '',
+      angle: (stock.story_types || []).some(t => t.key === p.angle) ? p.angle : '',
       three: false,
       n: Math.min(5, (stock.ready || []).length) || 1,
       pick: new Set(),
@@ -74,7 +76,7 @@ export default {
     drawStyles();
     const storySel = h('select', { class: 'field', onchange: e => { st.angle = e.target.value; drawSum(); } },
       h('option', { value: '' }, 'ให้ระบบเลือกแบบเล่าให้'),
-      ...(stock.story_types || []).map(t => h('option', { value: t.key }, t.label)));
+      ...(stock.story_types || []).map(t => h('option', { value: t.key, selected: t.key === st.angle }, t.label)));
     const three = h('input', { type: 'checkbox', onchange: e => { st.three = e.target.checked; drawSum(); } });
 
     // 2. look

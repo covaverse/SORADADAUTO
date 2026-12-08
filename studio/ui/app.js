@@ -7,7 +7,7 @@ export const PAGES = [
   { id: 'create', label: 'สร้าง', icon: 'i-plus' },
   { id: 'library', label: 'คลัง', icon: 'i-grid' },
   { id: 'posts', label: 'โพสต์', icon: 'i-send', mod: 'frame' },
-  { id: 'shop', label: 'ร้าน', icon: 'i-store', mod: 'frame' },
+  { id: 'shop', label: 'ร้าน', icon: 'i-store' },
   { id: 'series', label: 'Series', icon: 'i-film' },
   { id: 'remix', label: 'Remix', icon: 'i-remix' },
   { id: 'voice', label: 'Voice', icon: 'i-mic' },
@@ -17,7 +17,7 @@ export const PAGES = [
 ];
 export const FOOT = [
   { id: 'help', label: 'ช่วยเหลือ', icon: 'i-help' },
-  { id: 'account', label: 'บัญชี', icon: 'i-user', mod: 'frame' },
+  { id: 'account', label: 'บัญชี', icon: 'i-user' },
 ];
 const DOCK = ['home', 'create', 'library', 'posts'];
 const ALL = [...PAGES, ...FOOT];
@@ -123,7 +123,11 @@ function stamp() {
 const cache = {};
 async function load(p) {
   const name = p.mod || p.id;
-  if (!cache[name]) cache[name] = import(`./${name}.js`).then(m => m.default).catch(() => null);
+  if (!cache[name]) cache[name] = import(`./${name}.js`).then(m => m.default).catch(e => {
+    console.error(`page module ${name}.js failed to load`, e);  // the page shows "can't open"; the reason goes here
+    delete cache[name];  // a later visit tries again (e.g. after an update)
+    return null;
+  });
   return cache[name];
 }
 

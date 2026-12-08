@@ -127,10 +127,28 @@ def product_batch_look():
 
 @bp.get("/api/studio/clone/<bid>/<int:idx>")
 def clone_preview(bid, idx):
-    _item_or_404(bid, idx)
-    settings, st, angle = clone_mod.plan(bid, idx)
+    b, it, jd = _item_or_404(bid, idx)
+    try:
+        settings, st, angle = clone_mod.plan(bid, idx)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
     keep = ("seconds", "story", "hook", "hl_style", "tone", "voice", "voice_style", "model_id", "page_id", "look", "style")
-    return jsonify({"settings": {k: settings.get(k) for k in keep if k in settings}, "st": st, "angle": angle})
+    out = {"settings": {k: settings.get(k) for k in keep if k in settings}, "st": st, "angle": angle,
+           "title": it.get("title") or "", "active_look": restyle.record(bid, idx).get("active") or "classic"}
+    # readable names for the recipe card
+    from .pages_api import _format_of, _labels
+    styles, angles = _labels()
+    fmt = _format_of(settings)
+    out.update(format=fmt, format_label=styles.get(fmt, ""), angle_label=angles.get(angle, angle or ""))
+    try:
+        import library
+        m = library.get("model", int(settings.get("model_id"))) if str(settings.get("model_id") or "").isdigit() else None
+        out["model_name"] = (m or {}).get("name")
+        p = library.get("page", int(settings.get("page_id"))) if str(settings.get("page_id") or "").isdigit() else None
+        out["page_name"] = (p or {}).get("name")
+    except Exception:
+        out["model_name"] = out["page_name"] = None
+    return jsonify(out)
 
 
 @bp.post("/api/studio/clone/<bid>/<int:idx>")

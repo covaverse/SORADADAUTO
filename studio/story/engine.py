@@ -14,7 +14,7 @@ queues it again once it may go on. Work a restart interrupted is listed in studi
 by the same ticker. auto=True runs the whole series set-up without stopping for the user (the pilot)."""
 import json, os, re, shutil, threading, time
 
-from .. import DATA, g, note, quota, settings
+from .. import APP_DIR, DATA, g, note, quota, settings
 from . import doctor, faces, genres, parse, prompting, prompts, writers
 
 DONE = "เสร็จ"
@@ -287,6 +287,52 @@ def face_ref(c):
     return ref if os.path.exists(ref) else library.photo_path(library.get("model", int(c["model_id"])))
 
 
+def preset_model_ids():
+    """Model ids the clip formats (tools/presets.json) point at. A format whose model does not exist yet must not
+    silently start using a drama character's face, so new cast never takes one of these ids."""
+    try:
+        import stock
+        presets = stock.PRESETS
+    except Exception:
+        try:
+            with open(os.path.join(APP_DIR, "tools", "presets.json"), encoding="utf-8") as f:
+                presets = json.load(f)
+        except (OSError, ValueError):
+            return set()
+    out = set()
+    for p in (presets or {}).values():
+        try:
+            out.add(int(p.get("model_id")))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return out
+
+
+def skip_reserved_model_ids():
+    """Move the models table's AUTOINCREMENT counter past ids a format points at but no model has yet, so the
+    next new model (a drama character) gets a free id. Nothing else in the table changes."""
+    import library
+    reserved = preset_model_ids()
+    if not reserved:
+        return
+    c = library.db()
+    try:
+        have = {r[0] for r in c.execute("SELECT id FROM models")}
+        row = c.execute("SELECT seq FROM sqlite_sequence WHERE name='models'").fetchone()
+        seq = max([row[0] if row else 0, *have, 0])
+        nxt = seq + 1
+        while nxt in reserved and nxt not in have:
+            nxt += 1
+        if nxt - 1 > seq:
+            if row:
+                c.execute("UPDATE sqlite_sequence SET seq=? WHERE name='models'", (nxt - 1,))
+            else:
+                c.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('models', ?)", (nxt - 1,))
+            c.commit()
+    finally:
+        c.close()
+
+
 def make_face(sid, code, log=print):
     """One meta.ai portrait clip -> its clearest face frame -> the character's model photo (and series/<sid>/faces)."""
     import library
@@ -295,6 +341,7 @@ def make_face(sid, code, log=print):
     c = next(x for x in sr["cast"] if x["code"] == code)
     mid = c.get("model_id")
     if not (mid and library.get("model", int(mid))):
+        skip_reserved_model_ids()
         mid = library.save("model", {"name": f"{c['name']} ({sr['title'][:20]})", "look": c["look"], "face": 1,
                                      "kind": "drama"})
         update(sid, lambda s: next(x for x in s["cast"] if x["code"] == code).__setitem__("model_id", mid))
