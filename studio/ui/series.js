@@ -411,25 +411,31 @@ function epRow(s, e, refresh) {
 const PLATE_TH = { wide: 'ภาพกว้าง', a: 'มุม ก', b: 'มุม ข' };
 function placesSection(s, refresh) {
   const busy = (s.episodes || []).some(e => e.busy) || s.setup.busy;
+  // already asked for and waiting for the quota: the ticker goes on by itself, so no button asks again
+  const queued = s.stage === 'locs' && !s.setup.busy && !!s.paused;
   const missing = s.locs.filter(l => !l.plates.length && !l.error);
   const failed = s.locs.filter(l => !l.plates.length && l.error);
   const todo = missing.length + failed.length;
+  const waiting = s.locs.filter(l => l.needs).length;
   return h('section', { class: 'make-sec' }, h('h2', null, 'สถานที่ประจำ'),
     h('p', { class: 'muted' }, 'ภาพสถานที่ว่างๆ 3 มุมที่แนบไปกับทุกช็อต: ช็อตมุมกว้างใช้ภาพกว้าง ช็อตอื่นใช้มุมด้านหลังคนพูด (คนแรกที่พูดในฉากได้มุม ก คนถัดไปได้มุม ข) ภาพที่มีคนติดมาจะไม่ถูกแนบ'),
-    todo ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn primary', disabled: busy, title: busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
+    queued && waiting ? h('p', { class: 'ser-note' }, `ภาพฉาก ${waiting} สถานที่เข้าคิวแล้ว ระบบจะทำเองเมื่อโควตาพอ`)
+    : todo ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn primary', disabled: busy, title: busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
       if (!confirm(`ทำภาพฉาก ${todo} สถานที่ (${[...missing, ...failed].map(l => l.name || l.code).join(', ')})? ใช้โควตา meta.ai สถานที่ละ 1 วิดีโอ (ถ้ามีคนติดมาจะลองอีก 1 ครั้ง)`)) return;
       await post(`/api/studio/series/${s.id}/locs`, {}, 'เริ่มทำภาพฉากแล้ว');
       refresh();
     } }, `ทำภาพฉากที่ยังไม่มี (${todo})`)) : null,
-    h('div', { class: 'place-grid' }, ...s.locs.map(l => placeCard(s, l, busy, refresh))));
+    h('div', { class: 'place-grid' }, ...s.locs.map(l => placeCard(s, l, busy, refresh, queued && l.needs))));
 }
 
-function placeCard(s, l, busy, refresh) {
+function placeCard(s, l, busy, refresh, queued) {
   const plates = l.plates.length ? l.plates : null;
   const note = l.error ? h('span', { class: 'err small' }, `ทำไม่สำเร็จ: ${l.error}`)
     : l.redo ? h('span', { class: s.setup.busy ? 'ep-live small' : 'muted small' }, 'รอทำภาพใหม่')
+    : queued ? h('span', { class: 'muted small' }, 'เข้าคิวแล้ว รอโควตา')
     : l.people ? h('span', { class: 'ser-note small' }, 'ยังมีคนติดในบางมุม มุมนั้นจะไม่ถูกแนบ')
     : !plates ? h('span', { class: 'muted small' }, l.still_url ? 'ยังไม่มีภาพฉาก (ภาพเดิมจากช็อตแนบเฉพาะถ้าไม่มีคนในภาพ)' : 'ยังไม่มีภาพฉาก') : null;
+  if (queued) busy = true;
   return h('article', { class: 'place' },
     h('b', null, `${l.name || l.code}`, h('span', { class: 'muted small' }, ` ${l.code}`)),
     l.desc ? h('p', { class: 'place-desc', title: l.desc }, l.desc) : null,
@@ -443,7 +449,7 @@ function placeCard(s, l, busy, refresh) {
           h('figcaption', null, i === 0 && l.still_url ? 'ภาพเดิมจากช็อต' : PLATE_TH[p]))))),
     note,
     h('div', { class: 'acts' },
-      h('button', { type: 'button', class: 'btn', disabled: busy, title: busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
+      h('button', { type: 'button', class: 'btn', disabled: busy, title: queued ? 'เข้าคิวแล้ว' : busy ? 'รอให้งานที่ทำอยู่เสร็จก่อน' : null, onclick: async () => {
         const msg = plates ? `ทำภาพฉาก ${l.name || l.code} ใหม่? ใช้โควตา meta.ai 1 วิดีโอ และช็อตต่อจากนี้จะใช้ภาพใหม่`
           : `ทำภาพฉาก ${l.name || l.code}? ใช้โควตา meta.ai 1 วิดีโอ`;
         if (!confirm(msg)) return;
