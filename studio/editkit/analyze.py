@@ -21,7 +21,7 @@ import numpy as np
 
 from . import ff
 
-VERSION = 5
+VERSION = 6
 SR16 = 16000
 THAI = re.compile(r"[^ก-ฮะ-ฺเ-๎]")
 ACTION = re.compile(r"\b(leap|leaps|jump|jumps|sprint|sprints|run|runs|fall|falls|fight|fights|slap|slaps|crash|"
@@ -169,6 +169,13 @@ def onset(w0, voice, until):
     return w0
 
 
+def heard_in(voice, t0, t1):
+    """Whether a stretch of voice (0.12 s or more) falls between t0 and t1; None without voice data."""
+    if voice is None:
+        return None
+    return any(ve - vs >= 0.12 and vs < t1 and ve > t0 for vs, ve in voice)
+
+
 def cut_in(words, head, line, lead_max=LEAD_MAX, voice=None):
     """Where a shot's picture and its sound start: (head, lead, kept words, moved).
 
@@ -180,6 +187,9 @@ def cut_in(words, head, line, lead_max=LEAD_MAX, voice=None):
     after = [w for w in words if w["s"] >= head - 0.02]
     if line and lead_max > LEAD_PAD and head > 0:
         pre = [w for w in words if head - lead_max + LEAD_PAD <= w["s"] < head - 0.02]
+        if pre and heard_in(voice, pre[0]["s"], head - 0.05) is False:
+            # Whisper dates them before the cut, but nothing is heard until after it: they belong to the shot
+            return head, 0.0, pre + after, False
         if pre:
             c_with, c_without = cer(line, _said(pre + after)), cer(line, _said(after))
             if c_with is not None and (c_without is None or c_with < c_without - 0.01):
@@ -187,6 +197,9 @@ def cut_in(words, head, line, lead_max=LEAD_MAX, voice=None):
                 return head, round(head - max(0.0, start - LEAD_PAD), 3), pre + after, False
     for w in words:
         if w["s"] < head < w["e"] - 0.04:
+            if heard_in(voice, head - 0.06, head + 0.06) is False:
+                # Whisper stretched the word over the cut, but the voice is silent there: it is said after
+                return head, 0.0, [x for x in words if x["e"] > head + 0.04 or x["s"] >= head - 0.02], False
             h = round(w["e"] + 0.02, 3)
             return h, 0.0, [x for x in words if x["s"] >= h - 0.02], True
     return head, 0.0, after, False
@@ -382,7 +395,7 @@ def analyze_shot(path, line="", refs=(), action=""):
     # The episode's first shot has no shot before it: its "solo" variant moves the cut past a split word instead.
     voice = voiced(a)
     pic, lead, spoken, moved = cut_in(words, head, line, voice=voice)
-    pic_solo, _, spoken_solo, moved_solo = cut_in(words, head, line, lead_max=0.0)
+    pic_solo, _, spoken_solo, moved_solo = cut_in(words, head, line, lead_max=0.0, voice=voice)
     s0 = spoken[0]["s"] if spoken else None
     s1 = spoken[-1]["e"] if spoken else None
     is_action = bool(ACTION.search(action or ""))

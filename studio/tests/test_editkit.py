@@ -261,6 +261,20 @@ class Onset(unittest.TestCase):
         self.assertEqual(kept[1]["w"], "ยุด")
         self.assertFalse(moved)
 
+    def test_words_dated_before_the_cut_but_heard_after_it(self):
+        # the melt ends at 1.87; Whisper puts "หยุด" from 0.0, but the voice only starts at 2.6: no lead, no move
+        head, lead, kept, moved = analyze.cut_in(HEARD6, 1.87, LINE6, voice=VOICE6)
+        self.assertEqual((head, lead, moved), (1.87, 0.0, False))
+        self.assertEqual(kept[1]["w"], "ยุด")
+        head, lead, kept, moved = analyze.cut_in(HEARD6, 1.87, LINE6, lead_max=0.0, voice=VOICE6)
+        self.assertEqual((head, lead, moved), (1.87, 0.0, False))
+        self.assertEqual(kept[0]["w"], "ยุด")
+
+    def test_a_word_really_split_by_the_cut_still_moves_it(self):
+        head, lead, kept, moved = analyze.cut_in(HEARD, 2.0, LINE, lead_max=0.0, voice=[[0.6, 4.3]])
+        self.assertTrue(moved)
+        self.assertAlmostEqual(head, 2.32, places=3)
+
     def test_voiced_stretches(self):
         sr = analyze.SR16
         t = np.arange(int(4 * sr)) / sr
