@@ -506,7 +506,13 @@ def sfx(name, pick=0):
             return read_audio(p)
     except Exception:
         pass  # a broken file must never stop a render: fall back to the made effect
-    if name in ALIAS and name not in SFX:  # a made stand-in, as quiet as the real sound would be (cloth, paper...)
+    return standin(name)
+
+
+def standin(name):
+    """The effect made here that plays for a name with no recorded file: its own, or for a foley name (cloth,
+    paper...) the made one it borrows, as quiet as the real sound would be."""
+    if name in ALIAS and name not in SFX:
         x = made_sfx(ALIAS[name])
         return (x * min(1.0, db(LOUD.get(name, -16.0)) / max(_heard(x), 1e-6))).astype(np.float32)
     return made_sfx(name)

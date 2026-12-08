@@ -12,6 +12,8 @@ import numpy as np  # noqa: E402
 
 from studio import looks as L  # noqa: E402
 from studio.editkit import kit, plan, render, sound  # noqa: E402
+# imported while the tests load, before any test registers the blueprint (Flask then refuses new routes on it)
+from studio import pages_api  # noqa: E402
 
 SR = sound.SR
 
@@ -99,6 +101,57 @@ class FoleySlots(Tmp):
     def test_an_unknown_name_is_refused(self):
         with self.assertRaises(KeyError):
             sound.sfx_event({"name": "nope", "at": 1.0})
+
+
+class LibraryPage(Tmp):
+    """The Library's sound effects: the foley names are listed and play, and every recorded file says where it came
+    from (the sound kit writes a LICENSES.txt into each folder it fills)."""
+
+    def setUp(self):
+        super().setUp()
+        self.old_made = sound.SFX_DIR
+        sound.SFX_DIR = os.path.join(self.tmp, "made")
+        from flask import Flask
+        self.app = Flask("sound-test")
+
+    def tearDown(self):
+        sound.SFX_DIR = self.old_made
+        super().tearDown()
+
+    def licence(self, name, text):
+        with open(os.path.join(self.tmp, "sfx", name, "LICENSES.txt"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def call(self, view, *a):
+        from werkzeug.exceptions import NotFound
+        with self.app.test_request_context():
+            try:
+                r = view(*a)
+            except NotFound:
+                return 404, None
+            code, body = r.status_code, (r.get_json() if r.is_json else None)
+            r.close()
+            return code, body
+
+    def test_foley_names_and_sources(self):
+        self.put("sfx", "cup", "mixkit-1.wav", noise(0.4, 0.5))
+        self.put("sfx", "cup", "pro_clink.wav", noise(0.4, 0.5, 1))
+        self.licence("cup", "The pro_*.flac files in this folder:\n- Sonniss GDC Game Audio Bundle licence\n")
+        self.put("sfx", "gong", "pro_gong_f.wav", noise(0.4, 0.5, 2))
+        self.licence("gong", "- VCSL (Versilian Community Sample Library): CC0 1.0\n")
+        self.put("sfx", "door", "pro_slam.wav", noise(0.4, 0.5, 3))  # no LICENSES.txt: the kit's main source
+        code, d = self.call(pages_api.assets_sfx)
+        by = {s["id"]: s for s in d["sfx"]}
+        self.assertTrue({slot for slot, _ in plan.FOLEY} <= set(by))
+        self.assertEqual([f["src"] for f in by["cup"]["files"]], ["Mixkit", "Sonniss"])
+        self.assertEqual(by["gong"]["files"][0]["src"], "VCSL (CC0)")
+        self.assertEqual(by["door"]["files"][0]["src"], "Sonniss")
+        self.assertEqual(by["sword"]["label"], "ดาบ")
+        self.assertEqual(self.call(pages_api.assets_sfx_file, "cup")[0], 200)  # the quiet made stand-in
+        self.assertTrue(os.path.exists(os.path.join(sound.SFX_DIR, "cup.wav")))
+        self.assertEqual(self.call(pages_api.assets_sfx_recorded, "cup", 1)[0], 200)
+        self.assertEqual(self.call(pages_api.assets_sfx_file, "nope")[0], 404)
+        self.assertEqual(self.call(pages_api.assets_sfx_recorded, "cup", 5)[0], 404)
 
 
 class Ambience(Tmp):

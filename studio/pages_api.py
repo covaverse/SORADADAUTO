@@ -16,12 +16,16 @@ MOOD_TH = {"palace": "วังจีนโบราณ", "power": "ทรงพ
 SFX_TH = {"impact": "กระแทก", "boom": "บูมหนัก", "whoosh": "วูชขึ้น", "whoosh_down": "วูชลง", "swoosh": "สวูชสั้น",
           "shutter": "ชัตเตอร์", "riser": "เร่งขึ้น", "stinger": "ปิดฉากค้าง", "heartbeat": "หัวใจเต้น", "gong": "ฆ้อง",
           "ting": "ติ๊ง", "pop": "ป๊อป", "boing": "ดึ๋ง", "scratch": "แผ่นครูด", "taiko": "กลองไทโกะ", "glitch": "กลิตช์",
-          "sparkle": "ประกาย", "tick": "ติ๊กนาฬิกา", "flash": "แฟลช"}
+          "sparkle": "ประกาย", "tick": "ติ๊กนาฬิกา", "flash": "แฟลช",
+          "sword": "ดาบ", "kungfu": "หมัด เตะ", "door": "ประตู", "paper": "กระดาษ", "cloth": "ผ้าเสียดสี",
+          "cup": "ถ้วยชา", "thunder": "ฟ้าร้อง", "comedy": "การ์ตูนตลก"}
 SFX_USE = {"impact": "ฮุกเปิดคลิป ซูมกระแทก", "boom": "จุดพลิก", "whoosh": "เปลี่ยนฉาก", "whoosh_down": "ภาพหล่นลง",
            "swoosh": "ป้ายเลื่อนเข้า", "shutter": "การ์ดชื่อตัวละคร", "riser": "ก่อนจุดพลิก", "stinger": "ปมค้างท้ายตอน",
            "heartbeat": "ฉากลุ้น", "gong": "ฉากวังจีน", "ting": "ป้ายจุดเด่น", "pop": "สติกเกอร์เด้ง", "boing": "มุกตลก",
            "scratch": "หยุดมุก", "taiko": "ฉากต่อสู้ เปิดตัว", "glitch": "ลุคเทค", "sparkle": "ของสวย ของหรู",
-           "tick": "นับถอยหลัง", "flash": "แฟลชขาว"}
+           "tick": "นับถอยหลัง", "flash": "แฟลชขาว",
+           "sword": "ชักดาบ ฟันดาบ", "kungfu": "ต่อย เตะ ปะทะ", "door": "เปิด ปิด ถีบประตู", "paper": "คลี่ม้วนหนังสือ จดหมาย",
+           "cloth": "ขยับตัว สะบัดแขนเสื้อ", "cup": "วางถ้วยชา", "thunder": "ฟ้าร้อง พายุ", "comedy": "มุกตลกแบบการ์ตูน"}
 # fonts: file stem -> (family as shown, group, what it is used for)
 FONT_INFO = {
     "Prompt": ("Prompt", "อ่านง่าย", "ซับและพาดหัวคลิปสินค้า"),
@@ -180,8 +184,20 @@ def assets_music_remove(mood):
 
 
 # ---------- Library: sound effects and fonts ----------
-def _sfx_src(path):
+def _pro_src(folder):
+    """Where a folder's pro_* files come from, as the LICENSES.txt the sound kit wrote there says."""
+    try:
+        with open(os.path.join(folder, "LICENSES.txt"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return "Sonniss"
+    return " / ".join(s for s, key in (("Sonniss", "Sonniss"), ("VCSL (CC0)", "VCSL")) if key in text) or "Sonniss"
+
+
+def _sfx_src(path, pro=None):
     b = os.path.basename(path).lower()
+    if b.startswith("pro_"):
+        return pro or _pro_src(os.path.dirname(path))
     return "Kenney (CC0)" if b.startswith("kenney-") else "Mixkit" if b.startswith("mixkit-") else "ของคุณ"
 
 
@@ -189,10 +205,11 @@ def _sfx_src(path):
 def assets_sfx():
     snd = _sound()
     out = []
-    for k in snd.SFX:
+    for k in list(snd.SFX) + [a for a in snd.ALIAS if a not in snd.SFX]:  # the made effects, then the foley names
         files = snd.sfx_files(k)
+        pro = _pro_src(os.path.dirname(files[0])) if files else None
         out.append({"id": k, "label": SFX_TH.get(k, k), "use": SFX_USE.get(k, ""), "url": f"/api/studio/assets/sfx/{k}.wav",
-                    "files": [{"i": i, "name": os.path.basename(f), "src": _sfx_src(f),
+                    "files": [{"i": i, "name": os.path.basename(f), "src": _sfx_src(f, pro),
                                "url": f"/api/studio/assets/sfx/{k}/{i}.wav"} for i, f in enumerate(files)]})
     return jsonify({"sfx": out, "folder": os.path.relpath(snd.SFX_USER, os.path.dirname(APP_DIR))})
 
@@ -201,17 +218,21 @@ def assets_sfx():
 def assets_sfx_file(name):
     """The effect made by the studio itself (what plays when a name has no recorded file)."""
     snd = _sound()
-    if name not in snd.SFX:
+    if name not in snd.NAMES:
         abort(404)
-    snd.made_sfx(name)  # makes and caches it the first time
-    return send_file(os.path.join(snd.SFX_DIR, f"{name}.wav"), mimetype="audio/wav", conditional=True, max_age=86400)
+    p = os.path.join(snd.SFX_DIR, f"{name}.wav")
+    if name in snd.SFX:
+        snd.made_sfx(name)  # makes and caches it the first time
+    elif not os.path.exists(p):  # a foley name: the made effect it borrows, at its own level
+        snd.write_wav(p, snd.standin(name))
+    return send_file(p, mimetype="audio/wav", conditional=True, max_age=86400)
 
 
 @bp.get("/api/studio/assets/sfx/<name>/<int:i>.wav")
 def assets_sfx_recorded(name, i):
     """One recorded effect, prepared the way the editor uses it (trimmed, matched in loudness)."""
     snd = _sound()
-    if name not in snd.SFX or not 0 <= i < len(snd.sfx_files(name)):
+    if name not in snd.NAMES or not 0 <= i < len(snd.sfx_files(name)):
         abort(404)
     try:
         p = snd.user_sfx_path(name, i)
