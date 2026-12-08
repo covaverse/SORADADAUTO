@@ -61,6 +61,11 @@ def frame_plan(intro, hold, outro, fps, hold_fps=0, settle=0.0):
 
 def main():
     from playwright.sync_api import sync_playwright
+    for s in (sys.stdin, sys.stdout, sys.stderr):  # the protocol is UTF-8 whatever the code page
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace" if s is not sys.stdin else "strict")
+        except (AttributeError, ValueError):
+            pass
     out = sys.stdout
     sys.stdout = sys.stderr  # nothing else may write to the protocol channel
     with sync_playwright() as p:

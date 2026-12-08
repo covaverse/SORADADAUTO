@@ -222,12 +222,17 @@ def mix(job_dir, cl, cache, log):
             if p not in audio:
                 audio[p] = sound.read_audio(p)
             a = audio[p]
+            # a J-cut: the line starts `lead` s before the picture (under the shot before); a picture held
+            # longer for the next shot's lead keeps its own sound to the original 'a_n' frames
+            lead = int(round(min(float(sh.get("lead") or 0.0), sh["in"]) * sound.SR))
             i0 = int(round(sh["in"] * sound.SR))
-            seg = a[i0:i0 + sh["n_src"] * spf].copy()
+            seg = a[i0 - lead:i0 + sh.get("a_n", sh["n_src"]) * spf].copy()
             if not len(seg):
                 continue
             seg = _fade_edges(seg * sound.db(sh.get("gain_db", 0.0)))
-            at = (sh["f0"] + sh["nh"]) * spf
+            at = (sh["f0"] + sh["nh"]) * spf - lead
+            if at < 0:
+                seg, at = seg[-at:], 0
             dlg[at:at + len(seg)] += seg[: n - at]
     track = dlg.copy()
     mu = cl.get("music")

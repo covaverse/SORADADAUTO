@@ -33,5 +33,10 @@
    "mood": "mystery",
    "gain_db": -16
   }
+ },
+ "pace": {
+  "dead_max": 1.8,
+  "keep": 1.1,
+  "keep_twist": 1.3
  }
 }

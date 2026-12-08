@@ -47,5 +47,10 @@
    "mood": "horror",
    "gain_db": -15
   }
+ },
+ "pace": {
+  "dead_max": 2.2,
+  "keep": 1.4,
+  "keep_twist": 1.6
  }
 }

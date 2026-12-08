@@ -2,9 +2,12 @@
 
 Per shot (cached in <job>/edit/analysis.json by the clip's fingerprint):
   head     seconds to cut off the start: meta.ai often opens on the attached reference photo (a still portrait,
-           then a hard cut into the scene), on a 2-3 frame poster frame, or holds a frozen first frame; a cut that
-           lands inside a word moves past that word
-  morph    the shot melts out of the reference photo instead of cutting (flagged, not cut)
+           then a hard cut into the scene, or a slow melt into it), on a 2-3 frame poster frame, or holds a frozen
+           first frame
+  lead     seconds of the line said before the head (over the photo): the edit starts that sound early, under
+           the shot before (a J-cut), so the picture can be cut without losing words; "solo" holds the values
+           for a shot with nothing before it, where a cut inside a word moves past that word instead
+  morph    the shot melts out of the reference photo (cut where the melt ends when that is in the first 4 s)
   words    Whisper words with times; line_t maps the script line's letters to times (for subtitles)
   cer      how far what was said is from the script line (0 = exact), lang = language heard
   speech   first word start / last word end;  tail = where the shot should end
@@ -18,7 +21,7 @@ import numpy as np
 
 from . import ff
 
-VERSION = 3
+VERSION = 5
 SR16 = 16000
 THAI = re.compile(r"[^ก-ฮะ-ฺเ-๎]")
 ACTION = re.compile(r"\b(leap|leaps|jump|jumps|sprint|sprints|run|runs|fall|falls|fight|fights|slap|slaps|crash|"
@@ -114,6 +117,81 @@ def cer(expected, heard):
     return round(levenshtein(e, h) / max(1, len(e)), 3) if e else None
 
 
+LEAD_MAX = 3.0   # seconds of a line that may be heard before its picture starts (a J-cut under the shot before)
+LEAD_PAD = 0.08  # breath kept before the first word of a lead
+
+
+def _said(words):
+    return "".join(w["w"] for w in words)
+
+
+def voiced(a16, frame=0.02, gap=0.15, rel=0.3):
+    """[[s, e], ...]: stretches at speech level (frame loudness above `rel` x that of the loudest tenth of the
+    clip, and well above its quiet floor), short gaps bridged; [] when nothing stands out of the floor. Whisper
+    sometimes dates a line's first word from the start of the clip; this says when it began."""
+    n = int(SR16 * frame)
+    m = len(a16) // n if n else 0
+    if m < 3:
+        return []
+    rms = np.sqrt((a16[:m * n].reshape(m, n) ** 2).mean(axis=1))
+    loud, floor = float(np.percentile(rms, 90)), float(np.percentile(rms, 10))
+    if loud <= 1e-4 or loud < 6 * floor:
+        return []
+    thr = max(rel * loud, 3 * floor)
+    out = []
+    on = rms > thr
+    i = 0
+    while i < m:
+        if not on[i]:
+            i += 1
+            continue
+        j = i
+        while j < m and on[j]:
+            j += 1
+        if out and i * frame - out[-1][1] <= gap:
+            out[-1][1] = round(j * frame, 2)
+        else:
+            out.append([round(i * frame, 2), round(j * frame, 2)])
+        i = j
+    return [v for v in out if v[1] - v[0] >= 0.06]
+
+
+def onset(w0, voice, until):
+    """When the sound of a word Whisper dates from w0 starts. Whisper sometimes dates a line's first word from well
+    before anything is heard (even from the start of the clip); the first stretch of voice before `until` then
+    says when it began. Otherwise Whisper's time stands (it errs early, which keeps a soft first consonant)."""
+    for vs, ve in voice or []:
+        if ve <= w0 or ve - vs < 0.12:
+            continue
+        if vs >= until:
+            break
+        return round(vs - 0.05, 3) if vs - w0 > 0.25 else w0
+    return w0
+
+
+def cut_in(words, head, line, lead_max=LEAD_MAX, voice=None):
+    """Where a shot's picture and its sound start: (head, lead, kept words, moved).
+
+    meta.ai often starts the line while the clip still shows the reference photo. The picture is cut there all
+    the same; the words said before it are kept by starting the sound `lead` seconds earlier, under the end of
+    the shot before (a J-cut), when keeping them matches the script line better. The lead starts where the
+    sound of the first of those words starts (`voice`: voiced stretches), not where Whisper dates it. Without
+    room for that (lead_max 0, e.g. the episode's first shot) a picture cut inside a word moves past that word."""
+    after = [w for w in words if w["s"] >= head - 0.02]
+    if line and lead_max > LEAD_PAD and head > 0:
+        pre = [w for w in words if head - lead_max + LEAD_PAD <= w["s"] < head - 0.02]
+        if pre:
+            c_with, c_without = cer(line, _said(pre + after)), cer(line, _said(after))
+            if c_with is not None and (c_without is None or c_with < c_without - 0.01):
+                start = onset(pre[0]["s"], voice, head)
+                return head, round(head - max(0.0, start - LEAD_PAD), 3), pre + after, False
+    for w in words:
+        if w["s"] < head < w["e"] - 0.04:
+            h = round(w["e"] + 0.02, 3)
+            return h, 0.0, [x for x in words if x["s"] >= h - 0.02], True
+    return head, 0.0, after, False
+
+
 def letter_times(line, words):
     """Time of every character of the script line (by Thai letters matched to the heard words; characters in
     between get the time of the nearest matched letter). Returns a list the length of `line`, or None."""
@@ -190,14 +268,42 @@ def lufs(path, start=0.0, end=None):
 
 
 # ---------- picture ----------
+MELT_MAX = 4.0   # a shot still turning out of the photo after this many seconds is left whole (flagged morph)
+
+
+def melt_end(frames, fps, refs):
+    """Where a shot that melts out of a reference photo (no hard cut) has become its scene, in seconds, or None.
+
+    The likeness to the photo falls from ~1 to the level the scene keeps (the same face stays a little alike);
+    the cut goes just after it gets within 0.08 of that level."""
+    n = len(frames)
+    if n < int(4.5 * fps):
+        return None
+    step = max(1, int(round(fps / 8)))
+    for r in refs:
+        s0 = ncc(frames[0], r)
+        if s0 < 0.8:                   # this shot does not open on this photo
+            continue
+        rest = [ncc(frames[i], r) for i in range(int(4.0 * fps), min(n, int(6.0 * fps)), max(1, int(fps / 4)))]
+        floor = float(np.median(rest)) if rest else s0
+        if s0 - floor < 0.3:           # it never really leaves the photo
+            return None
+        for i in range(int(0.5 * fps), int(MELT_MAX * fps), step):
+            if ncc(frames[i], r) <= floor + 0.08:
+                return round(min(MELT_MAX, i / fps + 0.12), 3)
+        return None
+    return None
+
+
 def head_cut(frames, fps, refs):
-    """(head_seconds, kind, morph) — kind: ref / poster / static / None."""
+    """(head_seconds, kind, morph) — kind: ref / poster / static / melt / None; morph: it opens by melting out of
+    the reference photo (cut where the melt ends when that is early enough, else left whole)."""
     n = len(frames)
     if n < 6:
         return 0.0, None, False
     f = frames.astype(np.float32)
     d = np.abs(np.diff(f, axis=0)).mean(axis=(1, 2))      # d[i] = change from frame i to i+1
-    lim = min(n - 1, int(2.6 * fps))
+    lim = min(n - 1, int(3.2 * fps))
     refs_g = [r for r in refs if r is not None]
     sim0 = max((ncc(frames[0], r) for r in refs_g), default=0.0)
     for i in range(lim):
@@ -212,13 +318,16 @@ def head_cut(frames, fps, refs):
                 kind = "ref" if sim > 0.55 else "poster" if i + 1 <= 0.25 * fps else "static"
                 return round((i + 1) / fps, 3), kind, False
             break
+    # melting out of the reference photo: cut where the scene has taken over
+    m = melt_end(frames, fps, refs_g)
+    if m:
+        return m, "melt", True
     # frozen first frames (no cut): skip them
     k = 0
     while k < min(n - 1, int(1.5 * fps)) and d[k] < 0.6:
         k += 1
     if k >= int(0.3 * fps):
         return round(k / fps, 3), "static", False
-    # melting out of the reference photo
     morph = sim0 > 0.7 and any(ncc(frames[min(n - 1, int(t * fps))], r) > 0.6 for r in refs_g for t in (1.5, 2.5))
     return 0.0, None, morph
 
@@ -269,14 +378,11 @@ def analyze_shot(path, line="", refs=(), action=""):
     a = audio16(path)
     words, lang, lang_p = transcribe(a) if len(a) > SR16 * 0.3 else ([], None, 0.0)
     heard = "".join(w["w"] for w in words)
-    flags = []
-    # a head cut must not leave half a word: move it past the word it lands in
-    for w in words:
-        if w["s"] < head < w["e"] - 0.04:
-            head = round(w["e"] + 0.02, 3)
-            flags.append("head_word")
-            break
-    spoken = [w for w in words if w["s"] >= head - 0.02]
+    # the picture starts at the head cut; a line begun over the photo is led in under the shot before (J-cut).
+    # The episode's first shot has no shot before it: its "solo" variant moves the cut past a split word instead.
+    voice = voiced(a)
+    pic, lead, spoken, moved = cut_in(words, head, line, voice=voice)
+    pic_solo, _, spoken_solo, moved_solo = cut_in(words, head, line, lead_max=0.0)
     s0 = spoken[0]["s"] if spoken else None
     s1 = spoken[-1]["e"] if spoken else None
     is_action = bool(ACTION.search(action or ""))
@@ -287,38 +393,53 @@ def analyze_shot(path, line="", refs=(), action=""):
     else:
         tail = min(dur - 0.04, s1 + 0.45)
     lt = letter_times(line, spoken) if line else None
-    c = cer(line, "".join(w["w"] for w in spoken)) if line else None
+    c = cer(line, _said(spoken)) if line else None
+    c_solo = cer(line, _said(spoken_solo)) if line else None
     f0 = f0_median(a, s0, s1) if s0 is not None else None
     mid = frames[int(len(frames) * 0.3):int(len(frames) * 0.8)] if len(frames) > 4 else frames
     luma = round(float(mid.mean()), 1) if len(mid) else None
-    times = [t for t in ((s0 or head) + 0.3, ((s0 or head) + (s1 or dur)) / 2, (s1 or dur) - 0.3) if 0 < t < dur]
+    v0 = max(s0 or pic, pic)  # the face is looked for where the picture is the scene, not the photo
+    times = [t for t in (v0 + 0.3, (v0 + (s1 or dur)) / 2, (s1 or dur) - 0.3) if 0 < t < dur]
     try:
         face = face_box(path, times)
     except Exception:
         face = None
     lo = lufs(path, s0 or 0, s1) if s0 is not None else None
-    # score
-    score = 100.0
-    if not words:
-        score -= 35
-        flags.append("no_speech")
-    if lang and lang != "th":
-        score -= 25
-        flags.append(f"lang_{lang}")
-    if c is not None:
-        score -= min(40.0, c * 80)
-        if c > 0.25:
-            flags.append("line_off")
-    if morph:
-        score -= 10
-        flags.append("morph")
-    if head > 1.5:
-        score -= 4
+
+    def grade(c, moved, lead):
+        score, flags = 100.0, []
+        if not words:
+            score -= 35
+            flags.append("no_speech")
+        if lang and lang != "th":
+            score -= 25
+            flags.append(f"lang_{lang}")
+        if c is not None:
+            score -= min(40.0, c * 80)
+            if c > 0.25:
+                flags.append("line_off")
+        if morph and head_kind != "melt":  # still melting out of the photo when the shot starts
+            score -= 10
+            flags.append("morph")
+        elif head_kind == "melt":
+            flags.append("melt")
+        if moved:
+            flags.append("head_word")
+        if lead:
+            flags.append("jcut")
+        if head > 1.5:
+            score -= 4
+        return round(max(0.0, score), 1), flags
+
+    score, flags = grade(c, moved, lead)
+    score_solo, flags_solo = grade(c_solo, moved_solo, 0.0)
     return {"v": VERSION, "dur": round(dur, 3), "fps": round(fps, 3), "w": inf["width"], "h": inf["height"],
-            "head": round(head, 3), "head_kind": head_kind, "morph": morph, "words": words, "heard": heard,
-            "lang": lang, "lang_p": round(lang_p, 2), "cer": c, "line_t": lt, "speech": [s0, s1],
+            "head": round(pic, 3), "lead": lead, "voiced": voice, "head_kind": head_kind, "morph": morph, "words": words,
+            "heard": heard, "lang": lang, "lang_p": round(lang_p, 2), "cer": c, "line_t": lt, "speech": [s0, s1],
             "tail": round(tail, 3), "action": is_action, "f0": f0, "lufs": lo, "luma": luma, "face": face,
-            "base_score": round(max(0.0, score), 1), "score": round(max(0.0, score), 1), "flags": flags}
+            "base_score": score, "score": score, "flags": flags, "base_flags": list(flags),
+            # as the episode's first shot (no J-cut possible)
+            "solo": {"head": round(pic_solo, 3), "cer": c_solo, "base_score": score_solo, "base_flags": flags_solo}}
 
 
 # ---------- whole episode ----------
@@ -350,7 +471,8 @@ def analyze_episode(job_dir, ep=None, log=print, force=False):
     os.makedirs(edit, exist_ok=True)
     path = os.path.join(edit, "analysis.json")
     try:
-        cache = json.load(open(path, encoding="utf-8"))
+        with open(path, encoding="utf-8") as f:
+            cache = json.load(f)
     except (OSError, ValueError):
         cache = {}
     shots = cache.get("shots", {})
@@ -374,10 +496,12 @@ def analyze_episode(job_dir, ep=None, log=print, force=False):
     for r in out:
         if r.get("f0") and r.get("who"):
             by.setdefault(r["who"], []).append(r["f0"])
-    for r in out:
-        r["flags"] = [f for f in r["flags"] if not f.startswith("voice_")]
+    for k, r in enumerate(out):
+        # the first shot has no shot before it to lead its line in under: it is judged as edited without a J-cut
+        v = r["solo"] if k == 0 and r.get("solo") else r
+        r["flags"] = [f for f in v.get("base_flags", r["flags"]) if not f.startswith("voice_")]
         r["voice_dev"] = None
-        r["score"] = r.get("base_score", r["score"])
+        r["score"] = v.get("base_score", r["score"])
         vals = by.get(r.get("who")) or []
         if r.get("f0") and len(vals) >= 3:
             dev = 12 * math.log2(r["f0"] / float(np.median(vals)))

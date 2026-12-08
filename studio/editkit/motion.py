@@ -72,17 +72,31 @@ class Worker:
         py = sys.executable
         code = (f"import sys; sys.path.insert(0, {APP_DIR!r}); "
                 "from studio.editkit import motion_worker as m; m.main()")
-        self.p = subprocess.Popen([py, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, creationflags=ff.FLAGS, text=True, encoding="utf-8",
-                                  bufsize=1)
+        # the protocol is UTF-8 both ways whatever the Windows code page: the app's own "-X utf8" is not
+        # inherited, and a child reading Thai in cp1252 dies on the first "ก" (the live app on 8 Dec 2026)
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        os.makedirs(CACHE, exist_ok=True)
+        try:
+            err = open(os.path.join(CACHE, "motion_worker.log"), "w", encoding="utf-8")
+        except OSError:
+            err = subprocess.DEVNULL
+        self.p = subprocess.Popen([py, "-X", "utf8", "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=err, creationflags=ff.FLAGS, text=True, encoding="utf-8",
+                                  errors="replace", bufsize=1, env=env)
+        if err is not subprocess.DEVNULL:
+            err.close()  # the child has its own handle
         self.q = queue.Queue()
         threading.Thread(target=self._read, args=(self.p, self.q), daemon=True).start()
 
     @staticmethod
     def _read(p, q):
-        for line in p.stdout:
-            q.put(line)
-        q.put(None)
+        try:
+            for line in p.stdout:
+                q.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            q.put(None)
 
     def call(self, req, timeout=40):
         with self.lock:

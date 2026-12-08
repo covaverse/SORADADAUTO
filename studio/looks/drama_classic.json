@@ -44,5 +44,8 @@
  },
  "cuts": {
   "location_change": "cut"
+ },
+ "pace": {
+  "dead_max": 0
  }
 }

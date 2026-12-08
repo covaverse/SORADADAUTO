@@ -83,6 +83,59 @@ def _card(lk, kind):
     return dict(c) if c else None
 
 
+BREATH = 0.25  # silence kept between the last word of a shot and a line led in under it
+DEAD_MAX = 1.2  # a shot silent longer than this before its line starts closer to it (look "pace" may change these)
+DEAD_KEEP = 0.75  # ... this long before the line
+DEAD_KEEP_TWIST = 1.0  # ... or this long on a twist, whose punch-in and reaction need a beat
+
+
+def tighten(head, kept, voice, beat, pace):
+    """Where a shot starts that meta.ai lets stand silent for seconds before its line: a beat before the line (a
+    look's "pace" sets how long a silence may run and the beat kept; dead_max 0 keeps every silence)."""
+    dead_max = float(pace.get("dead_max", DEAD_MAX))
+    if dead_max <= 0 or not kept:
+        return head
+    s0 = analyze.onset(kept[0]["s"], voice, kept[-1]["e"])
+    if s0 - head <= dead_max:
+        return head
+    keep = pace.get("keep_twist", DEAD_KEEP_TWIST) if beat == "TWIST" else pace.get("keep", DEAD_KEEP)
+    return round(s0 - float(keep), 3)
+
+
+def jcuts(out, shots, an):
+    """Make room for each lead (a line heard before its picture): it may use this shot's name-card freeze, the
+    previous shot's end freeze and the quiet after its last word; past that the previous picture is held longer
+    (its sound still stops where it did: 'a_n'), if its clip has frames left and its end was not set by hand.
+    A lead that still does not fit keeps only the words that do."""
+    manual = [sh.pop("_end_manual", False) for sh in out]
+    for k in range(1, len(out)):
+        sh, pv = out[k], out[k - 1]
+        if sh["lead"] <= 0:
+            continue
+        room = (sh["nh"] + pv["nt"]) / FPS
+        p_end = pv["in"] + pv["n_src"] / FPS
+        p_s1 = (pv.get("speech") or [None, None])[1]
+        room += max(0.0, p_end - p_s1 - BREATH) if p_s1 is not None else pv["n_src"] / FPS
+        need = sh["lead"] - room
+        if need > 0 and not manual[k - 1]:
+            left = an[k - 1]["dur"] - p_end - 0.05
+            ext = frames(min(need + 0.02, max(0.0, left)))
+            if ext > 0:
+                pv.setdefault("a_n", pv["n_src"])
+                pv["n_src"] += ext
+                room += ext / FPS
+        if sh["lead"] > room + 0.01:
+            s, a = shots[k], an[k]
+            end = sh["in"] + sh["n_src"] / FPS
+            head, lead, kept, _ = analyze.cut_in(a.get("words") or [], s.get("head_manual", a.get("head") or 0.0),
+                                                 sh["line"], room, a.get("voiced"))
+            sh["in"] = round(frames(head) / FPS, 4)
+            sh["n_src"] = max(FPS, frames(end - sh["in"]))
+            sh["lead"] = lead
+            sh["line_t"] = analyze.letter_times(sh["line"], kept) if sh["line"] and kept else None
+            sh["speech"] = [kept[0]["s"], kept[-1]["e"]] if kept else [None, None]
+
+
 def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
     ep = json.load(open(os.path.join(job_dir, "episode.json"), encoding="utf-8"))
     lk = L.load(look_id)
@@ -99,6 +152,7 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
     lumas = [a["luma"] for a in an if a.get("luma")]
     ref_luma = statistics.median(lumas) if lumas else None
     last = len(shots) - 1
+    pace = lk.get("pace") or {}
 
     # ---- shots: trims, camera, sound level ----
     out = []
@@ -106,7 +160,14 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         beat = (s.get("beat") or "").upper()
         if k == 0 and beat != "HOOK":
             beat = beat or "HOOK"
-        head = s.get("head_manual", a.get("head") or 0.0)
+        line = s.get("line", "")
+        # the picture starts at the head; a line begun over the reference photo is led in under the shot before
+        # (a J-cut, checked for room below). The first shot has nothing before it.
+        head, lead, kept, _ = analyze.cut_in(a.get("words") or [], s.get("head_manual", a.get("head") or 0.0), line,
+                                             analyze.LEAD_MAX if k else 0.0, a.get("voiced"))
+        if k and not lead and "head_manual" not in s and not a.get("action"):
+            # the first shot keeps its quiet opening for the hook card; an action shot keeps its action
+            head = tighten(head, kept, a.get("voiced"), beat, pace)
         tail = s.get("end_manual", a.get("tail") or a["dur"])
         src_in = frames(head) / FPS
         n_src = max(FPS, min(frames(a["dur"]) - frames(head), frames(tail - src_in)))
@@ -117,7 +178,7 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         face = a.get("face") or {}
         cam = (s.get("cam") or "").upper()
         sh = {"i": k, "n": s.get("n"), "clip": s["clip"], "who": s.get("who"), "beat": beat, "cam": cam,
-              "loc": s.get("loc"), "line": s.get("line", ""), "in": round(src_in, 4), "n_src": n_src,
+              "loc": s.get("loc"), "line": line, "in": round(src_in, 4), "n_src": n_src, "lead": lead,
               "nh": 0, "nt": 0, "push": float(push.get(cam, push.get("default", 0.05))),
               "pull": cam == "WIDE" and k % 2 == 1,
               "focus": [face.get("cx", 0.5), min(0.6, max(0.3, face.get("cy", 0.42 if cam != "WIDE" else 0.5)))],
@@ -125,7 +186,8 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
               "stops": round(grade.match_stops(a.get("luma"), ref_luma, float(gr.get("match", 0.5))), 3),
               "gain_db": round(max(-12.0, min(12.0, float(au.get("dialog_lufs", -18)) - a["lufs"])), 2)
               if a.get("lufs") is not None else 0.0,
-              "line_t": a.get("line_t"), "speech": a.get("speech"), "trans_in": "cut", "tint": None,
+              "line_t": analyze.letter_times(line, kept) if line and kept else None,
+              "speech": [kept[0]["s"], kept[-1]["e"]] if kept else [None, None], "trans_in": "cut", "tint": None,
               "cliff": None, "score": a.get("score"), "flags": a.get("flags") or [],
               # story engine v2 scripts name a key word and a sound for each shot
               "kw": (s.get("kw") or "").strip(), "sfx_line": (s.get("sfx") or "").strip()}
@@ -133,6 +195,7 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
             sh["cliff"] = {"freeze": float(b["freeze"]), "zoom": float(b.get("zoom", 1.08)),
                            "desat": float(b.get("desat", 0.5))}
         sh["_b"] = b
+        sh["_end_manual"] = "end_manual" in s
         out.append(sh)
 
     # ---- the hook card and the title window ----
@@ -187,6 +250,9 @@ def plan(job_dir, look_id, log=print, force_analysis=False, save=True):
         if sh["cliff"]:
             extra = float(ec.get("dur", 3.2)) if (ec and sh["i"] == last) else 0.0
             sh["nt"] = frames(sh["cliff"]["freeze"] + extra)
+
+    # ---- J-cuts: room for a line that is heard before its picture ----
+    jcuts(out, shots, an)
 
     # ---- cuts between places ----
     tr = (lk.get("cuts") or {}).get("location_change") or "cut"
@@ -301,7 +367,7 @@ def build_subs(out, st, ep, by):
         for p in ph:
             s = live0 + (p["s"] - sh["in"])
             e = live0 + (p["e"] - sh["in"])
-            s, e = max(s, live0), min(e, live1 + 0.25)
+            s, e = max(s, live0 - (sh.get("lead") or 0.0)), min(e, live1 + 0.25)
             if e - s < 0.3:
                 continue
             kws = [k for k in kw_all + ([sh["kw"]] if sh.get("kw") else []) if k and any(k in ln for ln in p["lines"])]

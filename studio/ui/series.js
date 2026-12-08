@@ -347,8 +347,9 @@ function bibleSection(s) {
 }
 
 // ---------- one episode ----------
+// '' = handled by the edit on its own (a J-cut, a cut past the melt or past a split word): nothing to show
 export const FLAG_TH = { no_speech: 'ไม่ได้ยินเสียงพูด', line_off: 'พูดไม่ตรงบท', voice_off: 'เสียงไม่เหมือนช็อตอื่น', morph: 'เปิดด้วยภาพรูปอ้างอิง',
-  head_word: '' };
+  head_word: '', jcut: '', melt: '' };
 const LANG_TH = { zh: 'จีน', en: 'อังกฤษ', ja: 'ญี่ปุ่น', ko: 'เกาหลี', lo: 'ลาว', km: 'เขมร', vi: 'เวียดนาม', my: 'พม่า', id: 'อินโดนีเซีย', ms: 'มลายู' };
 export const flagTh = f => f.startsWith('lang_') ? `ไม่ใช่ภาษาไทย (${LANG_TH[f.slice(5)] || f.slice(5)})` : (FLAG_TH[f] ?? f);
 

@@ -7,7 +7,9 @@ APP = os.path.dirname(os.path.dirname(HERE))
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from studio.editkit import encode, motion, plan, textkit  # noqa: E402
+import numpy as np  # noqa: E402
+
+from studio.editkit import analyze, encode, motion, plan, textkit  # noqa: E402
 
 
 def segs_of(line):
@@ -189,6 +191,251 @@ class CardFrames(unittest.TestCase):
         held = [f for f in fr if f[2]]
         self.assertTrue(17 <= len(held) <= 18)                          # 1.75 s of hold at 10 fps
         self.assertAlmostEqual(self.shown(fr), 0.55 + 2.0 + 0.3 + 1 / 30, places=6)
+
+
+def W(w, s, e):
+    return {"w": w, "s": s, "e": e, "p": 0.9}
+
+
+LINE = "ท่านพี่ตื่นแล้วหรือเจ้าคะ ยานี้จะช่วยให้หลับสบาย"
+# the line as Whisper hears it: the first two words come while the clip still shows the reference photo
+HEARD = [W("ท่านพี่", 0.6, 1.1), W("ตื่นแล้วหรือเจ้าคะ", 1.2, 2.3), W("ยานี้", 2.6, 3.0), W("จะช่วยให้", 3.1, 3.6),
+         W("หลับสบาย", 3.7, 4.3)]
+
+
+class CutIn(unittest.TestCase):
+    def test_line_begun_over_the_photo_is_led_in(self):
+        head, lead, kept, moved = analyze.cut_in(HEARD, 2.29, LINE)
+        self.assertEqual(head, 2.29)                       # the picture still starts at the cut
+        self.assertAlmostEqual(lead, 2.29 - 0.52, places=3)  # the sound starts just before the first word
+        self.assertEqual(len(kept), 5)
+        self.assertFalse(moved)
+
+    def test_first_shot_moves_the_cut_past_a_split_word(self):
+        head, lead, kept, moved = analyze.cut_in(HEARD, 2.0, LINE, lead_max=0.0)
+        self.assertEqual(lead, 0.0)
+        self.assertTrue(moved)
+        self.assertAlmostEqual(head, 2.32, places=3)
+        self.assertEqual([w["w"] for w in kept], ["ยานี้", "จะช่วยให้", "หลับสบาย"])
+
+    def test_words_that_are_not_the_line_stay_out(self):
+        junk = [W("ขอบคุณ", 0.4, 0.9), W("ที่รับชม", 0.9, 1.6)] + [dict(w, s=w["s"] + 2.4, e=w["e"] + 2.4) for w in HEARD]
+        head, lead, kept, moved = analyze.cut_in(junk, 2.0, LINE)
+        self.assertEqual(lead, 0.0)
+        self.assertEqual(len(kept), 5)
+        self.assertFalse(moved)
+
+    def test_lead_never_longer_than_the_limit(self):
+        head, lead, kept, _ = analyze.cut_in(HEARD, 2.29, LINE, lead_max=1.5)
+        self.assertLessEqual(lead, 1.5)
+        self.assertEqual(kept[0]["w"], "ตื่นแล้วหรือเจ้าคะ")  # the word said too early is left out
+
+    def test_nothing_before_the_cut(self):
+        late = [dict(w, s=w["s"] + 2.0, e=w["e"] + 2.0) for w in HEARD]
+        self.assertEqual(analyze.cut_in(late, 1.2, LINE), (1.2, 0.0, late, False))
+        self.assertEqual(analyze.cut_in(HEARD, 0.0, LINE)[:2], (0.0, 0.0))
+
+
+LINE6 = "หยุดเดี๋ยวนี้ กลางคืนวิวาห์ยังไม่สงบ"
+# Whisper dates the first word from the start of the clip; the voice starts at 2.6 s, just before the cut at 2.74
+HEARD6 = [W("ห", 0.0, 0.0), W("ยุด", 0.0, 2.72), W("เดี๋ยวนี้", 2.74, 3.34), W("กลางคืนวิวาห์", 3.62, 4.4),
+          W("ยังไม่สงบ", 4.5, 5.2)]
+VOICE6 = [[0.3, 0.36], [2.6, 3.38], [3.6, 5.3]]
+
+
+class Onset(unittest.TestCase):
+    def test_whisper_dating_from_the_clip_start_is_corrected(self):
+        self.assertAlmostEqual(analyze.onset(0.0, VOICE6, 2.74), 2.55)   # the 0.06 s blip at 0.3 is no voice
+
+    def test_whisper_slightly_early_stands(self):
+        self.assertEqual(analyze.onset(0.92, [[1.06, 2.52]], 2.29), 0.92)
+
+    def test_no_voice_before_the_limit(self):
+        self.assertEqual(analyze.onset(0.0, [[3.0, 4.0]], 2.74), 0.0)
+        self.assertEqual(analyze.onset(1.0, None, 2.0), 1.0)
+
+    def test_lead_starts_with_the_voice(self):
+        head, lead, kept, moved = analyze.cut_in(HEARD6, 2.74, LINE6, voice=VOICE6)
+        self.assertEqual(head, 2.74)
+        self.assertAlmostEqual(lead, 2.74 - (2.55 - analyze.LEAD_PAD), places=3)
+        self.assertEqual(kept[1]["w"], "ยุด")
+        self.assertFalse(moved)
+
+    def test_voiced_stretches(self):
+        sr = analyze.SR16
+        t = np.arange(int(4 * sr)) / sr
+        room = np.random.default_rng(5).normal(0, 0.003, len(t))
+        a = (np.where((t > 1.0) & (t < 2.0), 0.3 * np.sin(2 * np.pi * 220 * t), 0.0) + room).astype(np.float32)
+        a[int(1.45 * sr):int(1.53 * sr)] = room[:int(1.53 * sr) - int(1.45 * sr)]  # a short gap inside is bridged
+        v = analyze.voiced(a)
+        self.assertEqual(len(v), 1, v)
+        self.assertAlmostEqual(v[0][0], 1.0, delta=0.03)
+        self.assertAlmostEqual(v[0][1], 2.0, delta=0.03)
+        self.assertEqual(analyze.voiced(np.zeros(sr, np.float32)), [])
+        self.assertEqual(analyze.voiced(room.astype(np.float32)), [])  # room tone alone is no voice
+
+
+class Tighten(unittest.TestCase):
+    """plan.tighten: a shot standing silent before its line starts a beat before it."""
+    LATE = [W("ยาหลับสบายหรือ", 3.9, 5.0), W("ยาที่ทำให้ข้า", 5.1, 6.2)]
+
+    def test_long_silence_is_cut_to_a_beat(self):
+        self.assertAlmostEqual(plan.tighten(1.21, self.LATE, [[3.95, 6.3]], "CONFLICT", {}), 3.9 - plan.DEAD_KEEP)
+        self.assertAlmostEqual(plan.tighten(1.21, self.LATE, None, "TWIST", {}), 3.9 - plan.DEAD_KEEP_TWIST)
+
+    def test_short_silence_stays(self):
+        self.assertEqual(plan.tighten(3.0, self.LATE, None, "CONFLICT", {}), 3.0)
+
+    def test_the_look_sets_the_pace(self):
+        self.assertEqual(plan.tighten(1.21, self.LATE, None, "CONFLICT", {"dead_max": 0}), 1.21)
+        self.assertAlmostEqual(plan.tighten(1.21, self.LATE, None, "CONFLICT", {"dead_max": 2.2, "keep": 1.4}), 2.5)
+        self.assertEqual(plan.tighten(1.21, self.LATE, None, "CONFLICT", {"dead_max": 3.0}), 1.21)
+
+    def test_bogus_early_word_uses_the_voice(self):
+        self.assertAlmostEqual(plan.tighten(0.0, HEARD6, VOICE6, "CONFLICT", {}), 2.55 - plan.DEAD_KEEP)
+
+    def test_no_words(self):
+        self.assertEqual(plan.tighten(1.0, [], None, "CONFLICT", {}), 1.0)
+
+
+class MeltEnd(unittest.TestCase):
+    FPS = 24
+
+    def clip(self, melt_s, n_s=8.0, seed=3):
+        rng = np.random.default_rng(seed)
+        photo = rng.integers(0, 255, (128, 72)).astype(np.float32)
+        scene = rng.integers(0, 255, (128, 72)).astype(np.float32)
+        fr = []
+        for i in range(int(n_s * self.FPS)):
+            t = i / self.FPS
+            a = min(1.0, t / melt_s) if melt_s else 1.0
+            fr.append(np.clip((1 - a) * photo + a * scene + rng.normal(0, 3, photo.shape), 0, 255))
+        return np.array(fr, np.uint8), photo.astype(np.uint8)
+
+    def test_cut_where_the_scene_has_taken_over(self):
+        fr, photo = self.clip(2.0)
+        m = analyze.melt_end(fr, self.FPS, [photo])
+        self.assertIsNotNone(m)
+        self.assertTrue(1.6 <= m <= 2.4, m)
+        head, kind, morph = analyze.head_cut(fr, self.FPS, [photo])
+        self.assertEqual(kind, "melt")
+        self.assertAlmostEqual(head, m)
+        self.assertTrue(morph)
+
+    def test_too_slow_a_melt_is_left_whole(self):
+        fr, photo = self.clip(6.0, n_s=10.0)
+        self.assertIsNone(analyze.melt_end(fr, self.FPS, [photo]))
+
+    def test_a_shot_that_does_not_open_on_the_photo(self):
+        fr, photo = self.clip(2.0)
+        other = np.random.default_rng(9).integers(0, 255, photo.shape).astype(np.uint8)
+        self.assertIsNone(analyze.melt_end(fr, self.FPS, [other]))
+
+    def test_a_photo_that_just_comes_alive(self):
+        rng = np.random.default_rng(4)
+        photo = rng.integers(0, 255, (128, 72)).astype(np.float32)
+        fr = np.array([np.clip(photo + rng.normal(0, 12, photo.shape), 0, 255) for _ in range(200)], np.uint8)
+        self.assertIsNone(analyze.melt_end(fr, self.FPS, [photo.astype(np.uint8)]))
+
+
+class JCuts(unittest.TestCase):
+    """plan.jcuts: room for a line heard before its picture."""
+
+    def shots(self, prev_end_manual=False, prev_dur=10.0, lead=1.5, nh=0):
+        pv = {"in": 1.0, "n_src": 120, "nt": 0, "nh": 0, "lead": 0.0, "speech": [1.2, 5.5], "line": "ก",
+              "_end_manual": prev_end_manual}
+        sh = {"in": 2.29, "n_src": 96, "nt": 0, "nh": nh, "lead": lead, "speech": [0.52, 4.3], "line": LINE,
+              "_end_manual": False}
+        an = [{"dur": prev_dur, "words": [], "head": 1.0}, {"dur": 10.0, "words": HEARD, "head": 2.29}]
+        return [pv, sh], [{}, {}], an
+
+    def test_previous_picture_is_held_for_the_lead(self):
+        out, src, an = self.shots()
+        plan.jcuts(out, src, an)
+        pv, sh = out
+        self.assertEqual(pv["a_n"], 120)                  # its own sound still stops where it did
+        room = (6.0 - 5.5 - plan.BREATH) + (pv["n_src"] - 120) / plan.FPS
+        self.assertGreaterEqual(room + 0.01, sh["lead"])
+        self.assertEqual(sh["lead"], 1.5)
+        self.assertNotIn("_end_manual", pv)
+
+    def test_name_card_freeze_is_room_enough(self):
+        out, src, an = self.shots(lead=1.2, nh=32)        # 1.33 s freeze on this shot's first frame
+        plan.jcuts(out, src, an)
+        self.assertNotIn("a_n", out[0])
+        self.assertEqual(out[1]["lead"], 1.2)
+
+    def test_hand_set_end_is_kept_and_the_lead_shrinks(self):
+        out, src, an = self.shots(prev_end_manual=True, lead=analyze.cut_in(HEARD, 2.29, LINE)[1])
+        plan.jcuts(out, src, an)
+        pv, sh = out
+        self.assertNotIn("a_n", pv)
+        self.assertEqual(pv["n_src"], 120)
+        self.assertLessEqual(sh["lead"], 0.26)            # only the quiet after the last word
+        self.assertTrue(sh["in"] >= 2.29)                 # a word split by the cut is skipped, never half-heard
+
+    def test_clip_without_frames_left(self):
+        out, src, an = self.shots(prev_dur=6.1)
+        plan.jcuts(out, src, an)
+        self.assertLessEqual(out[0]["n_src"] - 120, 2)
+        self.assertLess(out[1]["lead"], 1.5)
+
+
+class FirstShotQA(unittest.TestCase):
+    """analyze_episode judges the first shot without a J-cut (nothing comes before it)."""
+
+    def test_solo_values_for_the_first_shot(self):
+        def fake(path, line, refs, action):
+            r = {"v": analyze.VERSION, "head": 2.29, "lead": 1.77, "f0": None, "base_score": 90.0, "score": 90.0,
+                 "flags": ["jcut"], "base_flags": ["jcut"],
+                 "solo": {"head": 2.32, "cer": 0.4, "base_score": 58.0, "base_flags": ["line_off", "head_word"]}}
+            return r
+        keep = analyze.analyze_shot, analyze.shot_refs
+        analyze.analyze_shot, analyze.shot_refs = fake, (lambda *a: [])
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, "clips"))
+                for c in ("a.mp4", "b.mp4"):
+                    with open(os.path.join(d, "clips", c), "wb") as f:
+                        f.write(b"x")
+                ep = {"shots": [{"clip": "a.mp4", "line": LINE}, {"clip": "b.mp4", "line": LINE}]}
+                out = analyze.analyze_episode(d, ep, log=lambda *a: None)
+                again = analyze.analyze_episode(d, ep, log=lambda *a: None)   # from the cache: same answer
+        finally:
+            analyze.analyze_shot, analyze.shot_refs = keep
+        for o in (out, again):
+            self.assertEqual(o[0]["score"], 58.0)
+            self.assertIn("line_off", o[0]["flags"])
+            self.assertEqual(o[1]["score"], 90.0)
+            self.assertEqual(o[1]["flags"], ["jcut"])
+
+
+
+def _headless_shell():
+    try:
+        from studio.editkit import motion_worker
+        return bool(motion_worker._exe())
+    except Exception:
+        return False
+
+
+@unittest.skipUnless(_headless_shell(), "needs Playwright's headless shell")
+class MotionWorkerThai(unittest.TestCase):
+    """The worker's pipe is UTF-8 whatever the code page: on 8 Dec 2026 the live app (python -X utf8, which a child
+    does not inherit) lost every card because the worker read Thai in cp1252 and died on the first 'ก'."""
+
+    def test_thai_round_trip_without_utf8_in_the_environment(self):
+        from unittest import mock
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+        lines = ["กลางคืนวิวาห์ยังไม่สงบ", "เจ้ามิเคยแตะต้อง แล้วเหตุใดปลายนิ้วเจ้าจึงมีกลิ่นยาพิษเล่า"]
+        w = motion.Worker()
+        try:
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(motion, "W", w):
+                segs = motion.segment(lines)
+        finally:
+            w.stop()
+        self.assertEqual(["".join(t for t, _ in s) for s in segs], lines)
+        self.assertIn(("กลิ่น", True), segs[1])
 
 
 if __name__ == "__main__":

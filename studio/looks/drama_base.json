@@ -147,5 +147,10 @@
  },
  "encode": {
   "max_mb": 44
+ },
+ "pace": {
+  "dead_max": 1.2,
+  "keep": 0.75,
+  "keep_twist": 1.0
  }
 }
