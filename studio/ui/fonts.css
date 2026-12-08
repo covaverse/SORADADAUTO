@@ -1,0 +1,6 @@
+@font-face { font-family: 'Prompt'; font-weight: 400 500; font-style: normal; font-display: swap; src: url('/studio/fonts/Prompt-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Prompt'; font-weight: 600 700; font-style: normal; font-display: swap; src: url('/studio/fonts/Prompt-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Prompt'; font-weight: 800 900; font-style: normal; font-display: swap; src: url('/studio/fonts/Prompt-Black.ttf') format('truetype'); }
+@font-face { font-family: 'Mali'; font-weight: 700; font-style: normal; font-display: swap; src: url('/studio/fonts/Mali-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Trirong'; font-weight: 700; font-style: normal; font-display: swap; src: url('/studio/fonts/Trirong-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Trirong'; font-weight: 800 900; font-style: normal; font-display: swap; src: url('/studio/fonts/Trirong-Black.ttf') format('truetype'); }
