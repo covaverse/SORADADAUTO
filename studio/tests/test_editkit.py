@@ -505,3 +505,113 @@ class MotionWorkerThai(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordedSfx(unittest.TestCase):
+    """Recorded effects in app/sfx/<name>/ replace the made ones: lead silence trimmed, not much longer, as loud,
+    peaking where the made one peaks, and a broken file never stops a render."""
+
+    def setUp(self):
+        import shutil
+        from studio.editkit import sound
+        self.s, self.rm = sound, shutil.rmtree
+        self.tmp = tempfile.mkdtemp()
+        self.old = (sound.SFX_USER, sound.SFX_USER_CACHE)
+        sound.SFX_USER = os.path.join(self.tmp, "sfx")
+        sound.SFX_USER_CACHE = os.path.join(self.tmp, "cache")
+
+    def tearDown(self):
+        self.s.SFX_USER, self.s.SFX_USER_CACHE = self.old
+        self.rm(self.tmp, ignore_errors=True)
+
+    def put(self, name, fn, x):
+        d = os.path.join(self.s.SFX_USER, name)
+        os.makedirs(d, exist_ok=True)
+        self.s.write_wav(os.path.join(d, fn), x)
+        return os.path.join(d, fn)
+
+    def tone(self, dur, f=440.0, lead=0.0, amp=0.5, shape="decay", peak_at=None):
+        sr = self.s.SR
+        t = np.arange(int(dur * sr)) / sr
+        if shape == "rise":
+            env = t / dur
+        elif shape == "swell":
+            env = np.exp(-((t - peak_at) ** 2) / (2 * 0.12 ** 2))
+        else:
+            env = np.exp(-t * 3)
+        x = np.concatenate([np.zeros(int(lead * sr)), np.sin(2 * np.pi * f * t) * env * amp])
+        return np.stack([x, x], 1).astype(np.float32)
+
+    def test_without_files_the_made_effect_plays(self):
+        self.assertEqual(len(self.s.sfx("pop", 3)), len(self.s.made_sfx("pop")))
+        self.assertEqual(self.s.sfx_files("pop"), [])
+
+    def test_files_replace_it_and_take_turns(self):
+        self.put("pop", "a.wav", self.tone(0.3, 800))
+        self.put("pop", "b.wav", self.tone(0.6, 1200))
+        a, b, a2 = self.s.sfx("pop", 0), self.s.sfx("pop", 1), self.s.sfx("pop", 2)
+        self.assertNotEqual(len(a), len(b))
+        self.assertEqual(len(a), len(a2))
+        self.assertNotEqual(len(a), len(self.s.made_sfx("pop")))
+
+    def test_lead_silence_goes_and_it_hits_as_hard_as_the_made_one(self):
+        self.put("impact", "x.wav", self.tone(1.0, 300, lead=0.4, amp=0.1))
+        x = self.s.sfx("impact", 0)
+        first = np.flatnonzero(np.abs(x).max(axis=1) > 0.003)[0]
+        self.assertLess(first, int(0.01 * self.s.SR))
+        ratio = self.s._loud(x) / self.s._loud(self.s.made_sfx("impact"))
+        self.assertAlmostEqual(20 * np.log10(ratio), 0.0, delta=1.0)
+
+    def test_a_long_file_is_cut_to_fit(self):
+        self.put("stinger", "long.wav", self.tone(20.0, 220))
+        made = len(self.s.made_sfx("stinger"))
+        self.assertLessEqual(len(self.s.sfx("stinger", 0)), int(max(1.6 * made, 2.0 * self.s.SR)) + 1)
+
+    def test_a_long_riser_keeps_its_climax(self):
+        self.put("riser", "r.wav", self.tone(10.0, 500, shape="rise"))
+        x = self.s.sfx("riser", 0)
+        k = len(x) // 10
+        self.assertLess(len(x), 10 * self.s.SR)
+        self.assertGreater(float(np.abs(x[-k:]).mean()), 1.4 * float(np.abs(x[:k]).mean()))
+        self.assertGreater(self.s._peak_t(x), 0.8 * len(x) / self.s.SR)  # loudest at the end, as it was
+
+    def test_a_broken_file_falls_back_to_the_made_effect(self):
+        d = os.path.join(self.s.SFX_USER, "pop")
+        os.makedirs(d)
+        with open(os.path.join(d, "bad.wav"), "wb") as f:
+            f.write(b"not audio at all")
+        self.assertEqual(len(self.s.sfx("pop", 0)), len(self.s.made_sfx("pop")))
+
+    def test_only_plain_names_are_folders(self):
+        os.makedirs(os.path.join(self.tmp, "x"))
+        self.put("pop", "a.wav", self.tone(0.3))
+        for bad in ("../x", "..", "POP", "pop/..", "", "a b"):
+            self.assertEqual(self.s.sfx_files(bad), [], bad)
+
+    def test_a_swelling_whoosh_peaks_on_the_cut_like_the_made_one(self):
+        self.put("whoosh", "w.wav", self.tone(1.5, 700, shape="swell", peak_at=0.7))
+        clip, start = self.s.sfx_event({"name": "whoosh", "at": 5.0})
+        made_peak = self.s._peak_t(self.s.made_sfx("whoosh"))
+        self.assertLess(start, 5.0)
+        self.assertGreaterEqual(start, 5.0 - self.s.MAX_LEAD)
+        self.assertAlmostEqual(start + self.s._peak_t(clip), 5.0 + made_peak, delta=0.05)
+
+    def test_the_file_chosen_follows_the_effect_time(self):
+        self.put("ting", "a.wav", self.tone(0.4, 1500))
+        self.put("ting", "b.wav", self.tone(0.9, 1500))
+        a = self.s.sfx_event({"name": "ting", "at": 2.0})[0]
+        self.assertEqual(len(a), len(self.s.sfx_event({"name": "ting", "at": 2.0})[0]))
+        self.assertNotEqual(len(a), len(self.s.sfx_event({"name": "ting", "at": 2.001})[0]))
+
+    def test_a_thin_hit_is_saturated_up_but_a_bell_is_not(self):
+        sr = self.s.SR
+        tt = np.arange(int(0.4 * sr)) / sr
+        click = np.sin(2 * np.pi * 900 * tt) * np.exp(-tt * 60) * 0.9
+        x = np.stack([click, click], 1).astype(np.float32)
+        self.put("pop", "thin.wav", x)
+        self.put("ting", "thin.wav", x)
+        pop, ting = self.s.sfx("pop", 0), self.s.sfx("ting", 0)
+        self.assertLessEqual(float(np.abs(pop).max()), 0.981)
+        plain = x / float(np.abs(x).max()) * 0.98  # what a peak limit alone would give
+        self.assertGreater(self.s._loud(pop), self.s._loud(plain) * 1.4)
+        self.assertLessEqual(self.s._loud(ting), self.s._loud(plain) * 1.01)

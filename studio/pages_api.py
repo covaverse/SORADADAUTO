@@ -180,19 +180,44 @@ def assets_music_remove(mood):
 
 
 # ---------- Library: sound effects and fonts ----------
+def _sfx_src(path):
+    b = os.path.basename(path).lower()
+    return "Kenney (CC0)" if b.startswith("kenney-") else "Mixkit" if b.startswith("mixkit-") else "ของคุณ"
+
+
 @bp.get("/api/studio/assets/sfx")
 def assets_sfx():
-    return jsonify({"sfx": [{"id": k, "label": SFX_TH.get(k, k), "use": SFX_USE.get(k, ""),
-                             "url": f"/api/studio/assets/sfx/{k}.wav"} for k in _sound().SFX]})
+    snd = _sound()
+    out = []
+    for k in snd.SFX:
+        files = snd.sfx_files(k)
+        out.append({"id": k, "label": SFX_TH.get(k, k), "use": SFX_USE.get(k, ""), "url": f"/api/studio/assets/sfx/{k}.wav",
+                    "files": [{"i": i, "name": os.path.basename(f), "src": _sfx_src(f),
+                               "url": f"/api/studio/assets/sfx/{k}/{i}.wav"} for i, f in enumerate(files)]})
+    return jsonify({"sfx": out, "folder": os.path.relpath(snd.SFX_USER, os.path.dirname(APP_DIR))})
 
 
 @bp.get("/api/studio/assets/sfx/<name>.wav")
 def assets_sfx_file(name):
+    """The effect made by the studio itself (what plays when a name has no recorded file)."""
     snd = _sound()
     if name not in snd.SFX:
         abort(404)
-    snd.sfx(name)  # makes and caches it the first time
+    snd.made_sfx(name)  # makes and caches it the first time
     return send_file(os.path.join(snd.SFX_DIR, f"{name}.wav"), mimetype="audio/wav", conditional=True, max_age=86400)
+
+
+@bp.get("/api/studio/assets/sfx/<name>/<int:i>.wav")
+def assets_sfx_recorded(name, i):
+    """One recorded effect, prepared the way the editor uses it (trimmed, matched in loudness)."""
+    snd = _sound()
+    if name not in snd.SFX or not 0 <= i < len(snd.sfx_files(name)):
+        abort(404)
+    try:
+        p = snd.user_sfx_path(name, i)
+    except Exception:
+        abort(404)
+    return send_file(p, mimetype="audio/wav", conditional=True, max_age=3600)
 
 
 @bp.get("/api/studio/assets/fonts")

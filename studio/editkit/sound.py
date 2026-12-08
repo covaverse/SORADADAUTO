@@ -1,8 +1,9 @@
 """Sound for the studio editor: synthesized sound effects, music beds, and the final mix.
 
 Speech is never made here: dialogue is always meta.ai's own voice from the clips (owner's rule). What this adds:
-  sfx(name)            impact, boom, whoosh, shutter, riser, stinger, heartbeat, gong, ting, pop, boing,
-                       scratch, taiko, glitch, sparkle, swoosh, tick, flash  (numpy, 48 kHz, cached as wav)
+  sfx(name, pick)      impact, boom, whoosh, shutter, riser, stinger, heartbeat, gong, ting, pop, boing,
+                       scratch, taiko, glitch, sparkle, swoosh, tick, flash: a recorded effect from
+                       app/sfx/<name>/ when there is one (pick chooses which), else made here (numpy, 48 kHz)
   music(mood, dur)     the owner's own file from app/music/<mood>/ when there is one, else a bed made here
                        (guzheng pentatonic plucks, string pads, piano arpeggios, taiko, drones...)
   mix(...)             dialogue + music ducked under speech + effects, then two-pass loudnorm to -14 LUFS"""
@@ -17,6 +18,9 @@ SR = 48000
 SFX_DIR = os.path.join(CACHE, "sfx")
 MUSIC_CACHE = os.path.join(CACHE, "music")
 MUSIC_DIR = os.path.join(APP_DIR, "music")
+SFX_USER = os.path.join(APP_DIR, "sfx")  # recorded effects: app/sfx/<name>/*.wav|ogg|mp3 (downloaded or the owner's)
+SFX_USER_CACHE = os.path.join(CACHE, "sfx_user")
+AUDIO_EXT = (".wav", ".ogg", ".mp3", ".flac", ".m4a")
 MOODS = ("palace", "power", "romance", "comedy", "horror", "mystery", "lakorn", "tension", "product_fun",
          "product_chill", "product_hype", "product_luxe")
 
@@ -347,14 +351,135 @@ SFX = {"impact": _impact, "boom": _boom, "whoosh": _whoosh, "whoosh_down": lambd
        "taiko": _taiko, "glitch": _glitch, "sparkle": _sparkle, "tick": _tick, "flash": _flash}
 
 
-def sfx(name):
-    """[n,2] float32 of a named effect (made once, cached as wav)."""
+def made_sfx(name):
+    """[n,2] float32 of an effect made here (made once, cached as wav)."""
     path = os.path.join(SFX_DIR, f"{name}.wav")
     if not os.path.exists(path):
         if name not in SFX:
             raise KeyError(name)
         write_wav(path, _stereo(SFX[name]()))
     return read_audio(path)
+
+
+# ---------- recorded effects (app/sfx/<name>/) ----------
+USER_SFX_VERSION = 3
+TAIL = {"riser"}  # a long build-up keeps its end (the climax); everything else keeps its start
+DRIVE = {"pop", "tick", "impact", "boom", "shutter"}  # short hits: gentle saturation rather than a quiet effect
+MAX_STRETCH, MIN_LEN, MAX_LEAD = 1.6, 2.0, 0.6  # a recorded whoosh needs more room than a made one
+
+
+def sfx_files(name):
+    """The recorded files for an effect, in a fixed order; [] for none or a name that is not a plain word."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name or ""):
+        return []
+    d = os.path.join(SFX_USER, name)
+    if not os.path.isdir(d):
+        return []
+    return sorted(os.path.join(d, f) for f in os.listdir(d)
+                  if f.lower().endswith(AUDIO_EXT) and not f.startswith(".") and os.path.isfile(os.path.join(d, f)))
+
+
+def _env20(x):
+    """RMS envelope of the mono mix in 20 ms hops."""
+    m = x.mean(axis=1) if x.ndim == 2 else x
+    hop = int(0.02 * SR)
+    k = len(m) // hop
+    if k == 0:
+        return np.array([float(np.sqrt((m.astype(np.float64) ** 2).mean())) if len(m) else 0.0])
+    return np.sqrt((m[:k * hop].astype(np.float64).reshape(k, hop) ** 2).mean(axis=1))
+
+
+def _loud(x):
+    """How hard an effect hits: the RMS of its loudest 300 ms, so a long quiet tail does not count."""
+    e = _env20(x) ** 2
+    w = 15
+    if len(e) <= w:  # shorter than the window: the silence after it counts, as the ear hears a short pop
+        return float(np.sqrt(e.sum() / w))
+    c = np.concatenate([[0.0], np.cumsum(e)])
+    return float(np.sqrt(((c[w:] - c[:-w]) / w).max()))
+
+
+def _peak_t(x):
+    """When an effect is at its loudest (seconds from its start)."""
+    return float(np.argmax(_env20(x))) * 0.02
+
+
+def _fit(name, x, ref):
+    """A recorded effect shaped like the made one it replaces: no lead silence, not much longer, as loud."""
+    on = np.flatnonzero(np.abs(x).max(axis=1) > 0.003)
+    if len(on) == 0:
+        raise ValueError("silent file")
+    x = x[max(0, on[0] - int(0.005 * SR)):]
+    cap = int(max(MAX_STRETCH * len(ref), MIN_LEN * SR)) if ref is not None else int(8 * SR)
+    if len(x) > cap:
+        if name in TAIL:
+            x = x[-cap:].copy()
+            f = int(0.08 * SR)
+            x[:f] *= np.linspace(0, 1, f, dtype=np.float32)[:, None]
+        else:
+            x = x[:cap].copy()
+            f = min(int(0.25 * SR), cap // 3)
+            x[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
+    target = _loud(ref) if ref is not None else db(-16)
+    g = target / max(_loud(x), 1e-6)
+    pk = float(np.abs(x).max()) * g
+    if pk > 0.98 and name in DRIVE:
+        # a recorded hit is mostly transient: at the same peak it carries far less energy than a made one,
+        # so round its peaks off (tanh) until it is about as loud, at most drive 3
+        u = x / float(np.abs(x).max())
+        for k in (1.5, 2.0, 2.5, 3.0):
+            y = np.tanh(k * u) / np.tanh(k) * 0.98
+            if _loud(y) >= target:
+                break
+        return (y * min(1.0, target / max(_loud(y), 1e-6))).astype(np.float32)
+    if pk > 0.98:
+        g *= 0.98 / pk
+    return (x * g).astype(np.float32)
+
+
+def user_sfx_path(name, pick=0):
+    """The prepared wav (48 kHz stereo, shaped by _fit) of one recorded effect, or None when there is none."""
+    files = sfx_files(name)
+    if not files:
+        return None
+    src = files[int(pick or 0) % len(files)]
+    st = os.stat(src)
+    key = hashlib.sha1(f"{os.path.abspath(src)}|{st.st_size}|{int(st.st_mtime)}|{USER_SFX_VERSION}".encode()).hexdigest()[:16]
+    out = os.path.join(SFX_USER_CACHE, f"{name}-{key}.wav")
+    if not os.path.exists(out):
+        x = read_audio(src)
+        if len(x) < int(0.02 * SR):
+            raise ValueError(f"unreadable sound: {os.path.basename(src)}")
+        write_wav(out, _fit(name, x, made_sfx(name) if name in SFX else None))
+    return out
+
+
+def sfx(name, pick=0):
+    """[n,2] float32 of a named effect: a recorded one from app/sfx/<name>/ when there is one (pick chooses
+    which, so the same effect does not repeat note for note), else the one made here."""
+    try:
+        p = user_sfx_path(name, pick)
+        if p:
+            return read_audio(p)
+    except Exception:
+        pass  # a broken file must never stop a render: fall back to the made effect
+    return made_sfx(name)
+
+
+def sfx_lead(name, clip):
+    """How much earlier to start a recorded effect so its loudest moment lands where the made one's does
+    (a whoosh that swells for a second must still peak on the cut)."""
+    if name not in SFX or not sfx_files(name):
+        return 0.0
+    return round(min(MAX_LEAD, max(0.0, _peak_t(clip) - _peak_t(made_sfx(name)))), 3)
+
+
+def sfx_event(e):
+    """(clip, start) for one cutlist effect {name, at}: the pick follows the effect's time, so a re-render
+    chooses the same file and the QA copy of the mix matches the real one."""
+    pick = int(round(float(e["at"]) * 1000))
+    clip = sfx(e["name"], pick)
+    return clip, float(e["at"]) - sfx_lead(e["name"], clip)
 
 
 # ---------- music beds ----------

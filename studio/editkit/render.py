@@ -270,7 +270,8 @@ def mix(job_dir, cl, cache, log):
         track += bed * (sound.db(mu.get("gain_db", -22)) * g * auto)[:, None]
     for e in cl.get("sfx") or []:
         try:
-            sound.place(track, sound.sfx(e["name"]), e["at"], e.get("gain", -10))
+            clip, at = sound.sfx_event(e)
+            sound.place(track, clip, at, e.get("gain", -10))
         except KeyError:
             log(f"ไม่รู้จักเสียง {e['name']}")
     fo = int(min(0.45, n / sound.SR / 6) * sound.SR)  # nothing (voice, music, ding) may stop mid-sound at the cut
@@ -308,7 +309,8 @@ def _sfx_only(cl, n):
     x = np.zeros((n, 2), np.float32)
     for e in cl.get("sfx") or []:
         try:
-            sound.place(x, sound.sfx(e["name"]), e["at"], e.get("gain", -10))
+            clip, at = sound.sfx_event(e)
+            sound.place(x, clip, at, e.get("gain", -10))
         except KeyError:
             pass
     return x

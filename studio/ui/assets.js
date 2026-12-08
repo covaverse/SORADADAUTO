@@ -88,17 +88,40 @@ function moodRow(m, reload) {
 // ---------- sound effects ----------
 async function sfx(view) {
   const d = await api('/api/studio/assets/sfx');
-  view.append(h('p', { class: 'lead' }, 'เสียงประกอบที่โปรแกรมสร้างเอง ใส่อัตโนมัติตามจังหวะของเรื่อง เช่น ฮุกเปิดคลิป จุดพลิก และปมค้างท้ายตอน กดเพื่อฟัง'));
+  const rec = d.sfx.reduce((n, s) => n + (s.files || []).length, 0);
+  view.append(h('style', null, `.sfx-cell{display:grid;gap:6px;align-content:start}
+.sfx-vars{display:flex;flex-wrap:wrap;gap:4px;padding-left:4px}
+.sfx-var{min-width:28px;height:26px;padding:0 8px;border:1.5px solid var(--line-2);border-radius:999px;background:var(--surface);color:var(--ink-2);font-size:var(--t-xs);font-variant-numeric:tabular-nums;cursor:pointer}
+.sfx-var:hover{border-color:var(--ink-3);color:var(--ink)}
+.sfx-var.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sfx-var:focus-visible{outline:2px solid var(--accent);outline-offset:2px}`));
+  view.append(h('p', { class: 'lead' }, 'เสียงประกอบใส่อัตโนมัติตามจังหวะของเรื่อง เช่น ฮุกเปิดคลิป จุดพลิก และปมค้างท้ายตอน ',
+    rec ? `เสียงไหนมีเสียงจริง (${rec} ไฟล์) จะใช้เสียงจริงก่อน สลับแบบกันไปในแต่ละจุด ที่เหลือใช้เสียงที่โปรแกรมสร้างเอง `
+      : 'ตอนนี้ใช้เสียงที่โปรแกรมสร้างเองทั้งหมด ',
+    'ใส่ไฟล์ของคุณเองได้ที่ ', h('code', null, `${d.folder}\\<ชื่อเสียง>`), ' กดเพื่อฟัง'));
+  const play = (el, url) => {
+    if (playing) playing.pause();
+    const a = new Audio(url);
+    playing = a;
+    el.classList.add('on');
+    a.addEventListener('ended', () => el.classList.remove('on'));
+    a.addEventListener('pause', () => el.classList.remove('on'));
+    a.play().catch(() => el.classList.remove('on'));
+  };
   view.append(h('div', { class: 'sfx-grid' }, ...d.sfx.map(s => {
-    const b = h('button', { type: 'button', class: 'sfx', 'aria-label': `ฟังเสียง ${s.label}`, onclick: () => {
-      if (playing) playing.pause();
-      playing = new Audio(s.url);
-      b.classList.add('on');
-      playing.addEventListener('ended', () => b.classList.remove('on'));
-      playing.addEventListener('pause', () => b.classList.remove('on'));
-      playing.play().catch(() => b.classList.remove('on'));
-    } }, h('span', { class: 'sfx-play' }, icon('i-play')), h('b', null, s.label), h('span', { class: 'muted small' }, s.use));
-    return b;
+    const files = s.files || [];
+    const b = h('button', { type: 'button', class: 'sfx', 'aria-label': `ฟังเสียง ${s.label}`,
+      onclick: () => play(b, files.length ? files[0].url : s.url) },
+    h('span', { class: 'sfx-play' }, icon('i-play')), h('b', null, s.label),
+    h('span', { class: 'muted small' }, files.length ? `${s.use} · เสียงจริง ${files.length} แบบ` : s.use));
+    if (!files.length) return b;
+    const chip = (label, url, aria, title) => {
+      const c = h('button', { type: 'button', class: 'sfx-var', 'aria-label': aria, title, onclick: () => play(c, url) }, label);
+      return c;
+    };
+    return h('div', { class: 'sfx-cell' }, b, h('div', { class: 'sfx-vars' },
+      ...files.map((f, i) => chip(String(i + 1), f.url, `ฟัง ${s.label} แบบที่ ${i + 1} (${f.src})`, `${f.src} · ${f.name}`)),
+      chip('สร้างเอง', s.url, `ฟัง ${s.label} แบบที่โปรแกรมสร้าง`, 'เสียงที่โปรแกรมสร้างเอง ใช้เมื่อไม่มีเสียงจริง')));
   })));
 }
 
