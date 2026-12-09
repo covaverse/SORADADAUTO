@@ -242,7 +242,8 @@ def mix(job_dir, cl, cache, log):
     ref = sound.speech_ref(dlg) if (ear or sb) else None  # (D, Db): the clip's own speech, what the ear compares with
     stats = {}
     if sb:  # the episode's song, thin under the whole episode; the piano only when its file is gone
-        mus = song_bed_track(dlg, ref, sb, n, music_auto(mu, n, dip=0.5), cache, log, cl.get("subs"))
+        mus = song_bed_track(dlg, ref, sb, n, music_auto(mu, n, dip=float(sb.get("dip", 0.5))), cache, log,
+                             cl.get("subs"))
         if mus is not None:
             track += mus
             stats.update(bed_stats(dlg, mus, ref), bed=sb.get("id"))
@@ -350,12 +351,13 @@ def music_auto(mu, n, dip=0.25):
 
 
 def song_bed_track(dlg, ref, sb, n, auto, cache, log=print, lines=None):
-    """The episode's song thin under the whole episode (cl["song_bed"], plan.plan_song_bed), or None when its file is
+    """The episode's song under the whole episode (cl["song_bed"], plan.plan_song_bed), or None when its file is
     gone. Ridden to `pause_lu` under the speech's loudness D (sound.level_to: a loud chorus never climbs), so its
     words are heard where nobody speaks; under the lines it dips by under_lu - pause_lu more and its 1-4 kHz band,
-    where the words meet, is lowered by carve_db; then the music's automation (dips at the twists, stopped on the
-    cliffhanger hit). Speech is where the dialogue is within `speech_below` LU of D (sound.speech_frames) or a
-    subtitle (`lines`, {s, e}) says a line is said, a whisper too: held over the gaps between words and dipped just
+    where the words meet, is lowered by carve_db; then the music's automation (dips to `dip` at the twists, stopped
+    on the cliffhanger hit). Speech is where the dialogue's voice band (above sound.VOICE_HZ) is within `speech_below`
+    LU of its own speech level (sound.speech_frames) or a subtitle (`lines`, {s, e}) says a line is said, a whisper
+    too: held over gaps shorter than `hold` seconds (so the song does not pump between close lines) and dipped just
     before a line."""
     from . import songs
     s = songs.by_id(sb.get("id"))
@@ -379,13 +381,14 @@ def song_bed_track(dlg, ref, sb, n, auto, cache, log=print, lines=None):
     out = np.zeros((n, 2), np.float32)
     sound.place(out, x, at)
     depth = min(0.0, under - pause)
-    on = sound.speech_frames(dlg, D - float(sb.get("speech_below", 10.0)))
+    v = sound.highpass(dlg, sound.VOICE_HZ)  # a clip's low rumble is not someone talking, though it can be as loud
+    on = sound.speech_frames(v, sound.speech_ref(v)[0] - float(sb.get("speech_below", 10.0)))
     for ln in lines or []:
         try:
             on[max(0, int(float(ln["s"]) / 0.02)):max(0, int(np.ceil(float(ln["e"]) / 0.02)))] = 1.0
         except (KeyError, TypeError, ValueError):
             continue
-    g = sound.duck_gain(on, len(dlg), depth, attack=0.06, release=0.4, hold=0.3, lead=0.12)[:n]
+    g = sound.duck_gain(on, len(dlg), depth, attack=0.06, release=0.4, hold=float(sb.get("hold", 0.3)), lead=0.12)[:n]
     g = np.pad(g, (0, n - len(g)), constant_values=1.0).astype(np.float32)
     k = np.clip((1.0 - g) / max(1e-6, 1.0 - sound.db(depth)), 0.0, 1.0) if depth < 0 else np.zeros(n, np.float32)
     mid, rest = sound.words_band(out)
@@ -395,11 +398,13 @@ def song_bed_track(dlg, ref, sb, n, auto, cache, log=print, lines=None):
 
 def bed_stats(dlg, bed, ref):
     """How the song bed sits against the lines: bed_under_lu, the median distance under the speech where someone
-    speaks (want >= 18), and bed_pause_lu, how far up it comes where nobody does (its 90th percentile there against
-    the speech's D: about -10; a short pause or a quiet bar of the song keeps it lower)."""
-    md, mb = sound.momentary(dlg), sound.momentary(bed)
-    on = md > max(-60.0, sound._gated(md) - 10)
-    off = (md < ref[0] - 12) & (mb > -60)  # nobody speaks there (a generated shot's room tone is ~15 LU under)
+    speaks (the Korean look wants 10-14), and bed_pause_lu, how far up it comes where nobody does (its 90th
+    percentile there against the speech's D: about pause_lu; a short pause or a quiet bar of the song keeps it
+    lower). Who speaks is judged in the voice band (above sound.VOICE_HZ), as the mixer does."""
+    v = sound.highpass(dlg, sound.VOICE_HZ)
+    md, mv, mb = sound.momentary(dlg), sound.momentary(v), sound.momentary(bed)
+    on = mv > max(-60.0, sound._gated(mv) - 10)
+    off = (mv < sound.speech_ref(v)[0] - 12) & (mb > -60)  # nobody speaks (room tone ~15 LU under, rumble below)
     return {"bed_under_lu": round(float(np.median(md[on] - mb[on])), 1) if on.sum() >= 5 else None,
             "bed_pause_lu": round(float(np.percentile(mb[off], 90)) - ref[0], 1) if off.sum() >= 3 else None}
 

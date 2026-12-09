@@ -3,7 +3,7 @@
  "extends": "drama_base",
  "kind": "drama",
  "label": "ซีรีส์เกาหลีโรแมนติก",
- "desc": "พาสเทลนุ่ม ฟอนต์เซอริฟ ประกายดาวเบาๆ เพลงร้องเกาหลีคลอทั้งตอน",
+ "desc": "พาสเทลนุ่ม ฟอนต์เซอริฟ เสียงพิณ ระฆังลม เปียโนแบบซีรีส์เกาหลี เพลงร้องเกาหลีคลอทั้งตอน",
  "variant": "kdrama",
  "theme": {
   "acc": "#ffc2d9",
@@ -20,12 +20,13 @@
  "cards": {
   "title": {
    "tpl": "title_soft",
-   "sfx": "sparkle",
-   "sfx_gain": -18
+   "sfx": "harp_up",
+   "sfx_gain": -16
   },
   "name": {
    "tpl": "name_modern",
-   "sfx_gain": -16
+   "sfx": "vibe",
+   "sfx_gain": -18
   },
   "outro": {
    "tpl": "outro_fx",
@@ -35,25 +36,29 @@
  },
  "beats": {
   "HOOK": {
-   "sfx": "sparkle",
+   "sfx": "marktree",
    "punch": 1.05,
    "sfx_gain": -18
   },
   "CONFLICT": {
-   "sfx_gain": -18
+   "sfx": "piano_low",
+   "sfx_gain": -16
   },
   "TWIST": {
    "flash": true,
-   "sfx": "riser",
+   "sfx": "cym_swell",
    "shake": 0,
    "sfx_gain": -16
   },
   "CLIFF": {
-   "desat": 0.3
+   "desat": 0.3,
+   "sfx": "piano_dong",
+   "sfx_gain": -8
   }
  },
  "cuts": {
   "location_change": "leak",
+  "sfx": "harp_down",
   "sfx_gain": -20
  },
  "subs": {
@@ -73,14 +78,21 @@
    "bed": {
     "from": 0.0,
     "fade_in": 2.0,
-    "pause_lu": -10,
-    "under_lu": -20,
-    "carve_db": -6
+    "pause_lu": -5,
+    "under_lu": -12,
+    "carve_db": -6,
+    "hold": 0.6,
+    "dip": 1.0
    }
   },
   "music": {
    "mood": "romance",
    "gain_db": -17
+  },
+  "cliff_riser": {
+   "sfx": "cym_swell",
+   "gain": -14,
+   "lead": 1.25
   },
   "tone": "soft",
   "fx_ear": true

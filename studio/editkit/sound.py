@@ -351,11 +351,17 @@ SFX = {"impact": _impact, "boom": _boom, "whoosh": _whoosh, "whoosh_down": lambd
        "taiko": _taiko, "glitch": _glitch, "sparkle": _sparkle, "tick": _tick, "flash": _flash}
 # effects that exist only as recordings (app/sfx/<name>/, foley and action); without one the nearest made effect plays
 ALIAS = {"sword": "whoosh", "kungfu": "impact", "door": "impact", "paper": "swoosh", "cloth": "swoosh", "cup": "ting",
-         "thunder": "boom", "comedy": "boing"}
+         "thunder": "boom", "comedy": "boing",
+         # the Korean look's score sounds (tools/build_kdrama_sfx.py, from the VCSL samples): what a K-drama's own
+         # score plays where a trailer would whoosh (the owner, 9 Dec 2026: "แบบซีรีย์เขาใช้กัน")
+         "marktree": "sparkle", "harp_up": "sparkle", "harp_down": "swoosh", "vibe": "ting",
+         "piano_low": "heartbeat", "piano_dong": "stinger", "cym_swell": "riser"}
 NAMES = set(SFX) | set(ALIAS)
 # how loud a recording with no made twin is shaped (RMS of its loudest 300 ms, dBFS): foley sits under the hits
 LOUD = {"paper": -25.0, "cloth": -27.0, "cup": -23.0, "door": -19.0, "sword": -16.0, "kungfu": -15.0,
-        "thunder": -15.0, "comedy": -16.0}
+        "thunder": -15.0, "comedy": -16.0,
+        "marktree": -14.0, "harp_up": -14.0, "harp_down": -16.0, "vibe": -16.0, "piano_low": -16.0,
+        "piano_dong": -16.0, "cym_swell": -16.0}
 
 
 def made_sfx(name):
@@ -420,6 +426,8 @@ def highpass(x, fc):
 
 
 PHONE_HZ = 150.0  # Reels are mostly heard on phone speakers, which play little below this
+VOICE_HZ = 200.0  # below this a clip's sound is rumble (traffic, wind, room hum), not someone talking: meta.ai's
+#                   opening shot of ร่มคันเดียวของประธาน ep 1 is 79% below 150 Hz and as loud as its lines
 
 
 def _heard(x):
@@ -978,9 +986,12 @@ FX_CEIL = {"impact": (-4, -3), "boom": (-4, -3), "stinger": (-6, -3), "gong": (-
            "sword": (-10, -4), "scratch": (-12, -4), "riser": (-12, -4), "whoosh": (-14, -4), "swoosh": (-14, -4),
            "whoosh_down": (-14, -4), "ting": (-14, -6), "shutter": (-14, -6), "pop": (-14, -6), "flash": (-14, -6),
            "glitch": (-14, -6), "sparkle": (-16, -6), "tick": (-16, -6), "door": (-12, -3), "cup": (-16, -6),
-           "paper": (-18, -6), "cloth": (-20, -6)}
+           "paper": (-18, -6), "cloth": (-20, -6),
+           "marktree": (-16, -8), "harp_up": (-14, -6), "harp_down": (-18, -6), "vibe": (-14, -6),
+           "piano_low": (-13, -3), "piano_dong": (-6, -3), "cym_swell": (-14, -8)}
 FX_CEIL_DEFAULT = (-10, -3)
-SHARP = {"sparkle", "tick", "ting", "shutter", "pop", "flash", "glitch", "cup"}  # also lose what is above 10 kHz
+SHARP = {"sparkle", "tick", "ting", "shutter", "pop", "flash", "glitch", "cup",
+         "marktree", "cym_swell"}  # also lose what is above 10 kHz
 SHELF_HZ, SHELF_MAX = 2500.0, 12.0
 
 

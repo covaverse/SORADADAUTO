@@ -1,7 +1,9 @@
 """Sound the ear can live with. On 9 Dec 2026 the owner found the opening of ร่มคันเดียวของประธาน "แสบหู", the
 transitions too loud, and asked for the vocal song softly under the whole episode. Here: the BS.1770 meter, effects
 kept under ceilings against the clip's own speech (sound.tame, only for a look with audio.fx_ear), and the song bed
-(plan.plan_song_bed, render.song_bed_track), only in the Korean look for now (the owner's choice)."""
+(plan.plan_song_bed, render.song_bed_track), only in the Korean look for now (the owner's choice). The same
+morning, after the next listen: the song was not heard in the story at all (louder now), and the effects should be
+"แบบซีรีย์เขาใช้กัน", so the Korean look plays score sounds (harp, mark tree, vibraphone, piano, cymbal swell)."""
 import json, os, shutil, tempfile, unittest
 from unittest import mock
 
@@ -195,6 +197,8 @@ class SongBedPlan(SongBedFixture):
                                "pause_lu": -10.0, "under_lu": -20.0, "carve_db": -6.0})
         self.assertEqual(plan.plan_song_bed(dict(self.BC, **{"from": 12.0}), song, 30.0)["dur"], 27.5)  # song ends
         self.assertEqual(plan.plan_song_bed(dict(self.BC, speech_below=8), song, 30.0)["speech_below"], 8.0)
+        b = plan.plan_song_bed(dict(self.BC, hold=0.6, dip=1.0), song, 30.0)
+        self.assertEqual((b["hold"], b["dip"]), (0.6, 1.0))
 
     def test_no_bed_without_a_bed_a_song_a_cliffhanger_or_room(self):
         song = {"id": "ko-bed"}
@@ -246,6 +250,41 @@ class SongBedMix(SongBedFixture):
         st = render.bed_stats(dlg, bed, (D, 0.0))
         self.assertGreaterEqual(st["bed_under_lu"], 18.0)
         self.assertAlmostEqual(st["bed_pause_lu"], -10.0, delta=2.0)
+
+    def test_the_korean_looks_levels_are_heard_under_the_words(self):
+        # 9 Dec, second listen: the owner could not hear the song in the story at all at 21.5 LU under the lines
+        dlg = speech(30.0, [(3.0, 8.0), (14.0, 20.0)], amp=0.1)
+        bed, (D, _) = self._bed(dlg, pause_lu=-5.0, under_lu=-12.0, hold=0.6)
+        # under the words: the dip, and the 1-4 kHz carve takes a little more (up to ~3 LU of a flat noise 'song')
+        for a, b in ((4.0, 7.5), (15.0, 19.5)):
+            self.assertTrue(D - 16.0 <= level(bed, a, b) <= D - 11.0, (a, level(bed, a, b) - D))
+        self.assertAlmostEqual(level(bed, 9.5, 12.5), D - 5.0, delta=2.0)
+        st = render.bed_stats(dlg, bed, (D, 0.0))
+        self.assertTrue(11.0 <= st["bed_under_lu"] <= 16.0, st)
+
+    def test_a_low_rumble_in_the_clip_is_not_speech(self):
+        # ep 1's opening shot: 79% of its sound below 150 Hz and as loud as the lines; the song stayed down under it
+        dlg = speech(30.0, [(3.0, 8.0), (20.0, 26.0)], amp=0.1)
+        dlg[int(10 * SR):int(16 * SR)] += noise_band(6.0, 30, 110, 0.1, seed=9)
+        bed, (D, _) = self._bed(dlg, pause_lu=-5.0, under_lu=-12.0, hold=0.6)
+        self.assertGreater(level(bed, 11.0, 15.0), D - 8.0)          # up, as in any pause
+        self.assertLess(level(bed, 4.0, 7.5), D - 10.0)              # and still down under the words
+
+    def test_a_dip_of_one_leaves_the_song_alone_at_the_twists(self):
+        n = 10 * SR
+        a = render.music_auto({"dips": [3.0, 6.0]}, n, dip=1.0)
+        self.assertTrue(np.allclose(a[:n - int(1.2 * SR)], 1.0))         # only the very end fades
+        self.assertLess(float(render.music_auto({"dips": [3.0]}, n, dip=0.5)[int(3.2 * SR)]), 0.6)
+
+    def test_hold_keeps_the_song_down_between_close_lines(self):
+        dlg = speech(20.0, [(3.0, 8.0), (8.5, 14.0)], amp=0.1)       # half a second between two lines
+
+        def rms(x, a, b):
+            return float(np.sqrt(np.mean(x[int(a * SR):int(b * SR)].astype(np.float64) ** 2)))
+        loose, _ = self._bed(dlg, pause_lu=-5.0, under_lu=-12.0, hold=0.0)
+        held, _ = self._bed(dlg, pause_lu=-5.0, under_lu=-12.0, hold=0.6)
+        self.assertGreater(20 * np.log10(rms(loose, 8.2, 8.35) / rms(held, 8.2, 8.35)), 1.5)  # no pumping
+        self.assertAlmostEqual(rms(loose, 5.0, 7.0), rms(held, 5.0, 7.0), delta=rms(held, 5.0, 7.0) * 0.05)
 
     def test_room_tone_is_not_speech_and_a_subtitled_whisper_is(self):
         # a generated shot's room tone runs ~15 LU under its voices all through; a whisper is about as quiet
@@ -340,14 +379,59 @@ class Looks(unittest.TestCase):
             self.assertNotIn("bed", au.get("song") or {}, lk["id"])
         k = L.load("drama_kdrama")
         self.assertTrue(k["audio"]["fx_ear"])
-        self.assertLessEqual(k["audio"]["song"]["bed"]["under_lu"], -18)
-        # the sparkle no longer carries the -8 dB its parent set for an impact, the risers not the boom's -7
-        self.assertEqual((k["beats"]["HOOK"]["sfx"], k["beats"]["HOOK"]["sfx_gain"]), ("sparkle", -18))
-        self.assertEqual((k["beats"]["TWIST"]["sfx"], k["beats"]["TWIST"]["sfx_gain"]), ("riser", -16))
-        self.assertEqual(k["beats"]["CONFLICT"]["sfx_gain"], -18)
-        self.assertEqual(k["cards"]["title"]["sfx_gain"], -18)
-        self.assertEqual(k["cards"]["name"]["sfx_gain"], -16)
-        self.assertEqual(k["cuts"]["sfx_gain"], -20)
+        # 9 Dec, second listen: 21.5 LU under the lines was not heard at all; heard now, yet 10 LU or more under them
+        bed = k["audio"]["song"]["bed"]
+        self.assertTrue(-14 <= bed["under_lu"] <= -10, bed)
+        self.assertGreater(bed["pause_lu"], bed["under_lu"])
+        self.assertEqual((bed["hold"], bed["dip"]), (0.6, 1.0))
+
+    def test_the_korean_look_plays_score_sounds(self):
+        # "แบบซีรีย์เขาใช้กัน": harp, mark tree, vibraphone, piano and a cymbal swell instead of trailer effects; each
+        # gain set for its own sound, none inherited from a parent's other sound
+        k = L.load("drama_kdrama")
+        got = {"HOOK": (k["beats"]["HOOK"]["sfx"], k["beats"]["HOOK"]["sfx_gain"]),
+               "CONFLICT": (k["beats"]["CONFLICT"]["sfx"], k["beats"]["CONFLICT"]["sfx_gain"]),
+               "TWIST": (k["beats"]["TWIST"]["sfx"], k["beats"]["TWIST"]["sfx_gain"]),
+               "CLIFF": (k["beats"]["CLIFF"]["sfx"], k["beats"]["CLIFF"]["sfx_gain"]),
+               "title": (k["cards"]["title"]["sfx"], k["cards"]["title"]["sfx_gain"]),
+               "name": (k["cards"]["name"]["sfx"], k["cards"]["name"]["sfx_gain"]),
+               "cuts": (k["cuts"]["sfx"], k["cuts"]["sfx_gain"]),
+               "cliff_riser": (k["audio"]["cliff_riser"]["sfx"], k["audio"]["cliff_riser"]["gain"])}
+        self.assertEqual(got, {"HOOK": ("marktree", -18), "CONFLICT": ("piano_low", -16), "TWIST": ("cym_swell", -16),
+                               "CLIFF": ("piano_dong", -8), "title": ("harp_up", -16), "name": ("vibe", -18),
+                               "cuts": ("harp_down", -20), "cliff_riser": ("cym_swell", -14)})
+
+    def test_every_effect_a_look_names_exists(self):
+        for lk in L.all_looks():
+            d = L.load(lk["id"])
+            names = [c.get("sfx") for c in (d.get("cards") or {}).values() if isinstance(c, dict)]
+            names += [b.get(k) for b in (d.get("beats") or {}).values() if isinstance(b, dict) for k in ("sfx", "sfx2")]
+            names += [(d.get("cuts") or {}).get("sfx"), ((d.get("audio") or {}).get("cliff_riser") or {}).get("sfx")]
+            for nm in filter(None, names):
+                self.assertIn(nm, sound.NAMES, (lk["id"], nm))
+
+
+class ScoreSounds(unittest.TestCase):
+    NEW = ("marktree", "harp_up", "harp_down", "vibe", "piano_low", "piano_dong", "cym_swell")
+
+    def test_each_has_a_stand_in_a_level_and_a_ceiling(self):
+        for nm in self.NEW:
+            self.assertIn(ALIAS_OF(nm), sound.SFX, nm)
+            self.assertIn(nm, sound.LOUD, nm)
+            self.assertIn(nm, sound.FX_CEIL, nm)
+
+    def test_without_the_files_a_quiet_made_one_plays(self):
+        tmp = tempfile.mkdtemp()
+        with mock.patch.object(sound, "SFX_USER", os.path.join(tmp, "none")), \
+                mock.patch.object(sound, "SFX_DIR", tmp):
+            for nm in self.NEW:
+                x = sound.sfx(nm, 0, "soft")
+                self.assertGreater(len(x), 0, nm)
+                self.assertLessEqual(sound._heard(x), sound.db(sound.LOUD[nm]) * 1.01, nm)
+
+
+def ALIAS_OF(nm):
+    return sound.ALIAS[nm]
 
 
 if __name__ == "__main__":

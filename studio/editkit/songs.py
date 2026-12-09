@@ -2,10 +2,11 @@
 one.
 
 An episode's song rolls in loud only where nobody speaks: the cliffhanger freeze and the end card, from a sung line,
-like the OST at the end of a drama episode. A look with audio.song.bed also plays the same song thin under the whole
-episode (the owner's choice, 9 Dec 2026): at least 18 LU under the words and with its 1-4 kHz band lowered under
-speech, coming up only in the pauses (render.song_bed_track); the ending then starts on a line the bed has not
-played (hook_at's `after`). CC BY songs must be credited where the video is posted, so an edit that uses a song lists
+like the OST at the end of a drama episode. A look with audio.song.bed also plays the same song under the whole
+episode (the owner's choice, 9 Dec 2026), as a K-drama plays its OST under a scene: heard under the words but at
+least 10 LU below them, with its 1-4 kHz band lowered under speech, and up near the words' level in the pauses
+(render.song_bed_track). The first try sat 21.5 LU under the words and the owner did not hear it in the story at all.
+The ending then starts on a line the bed has not played (hook_at's `after`). CC BY songs must be credited where the video is posted, so an edit that uses a song lists
 the song's credit line (cutlist and report "credits"), and the episode's caption carries it (with_credits).
 
 app/songs/songs.json (git-ignored with the files, like app/sfx):

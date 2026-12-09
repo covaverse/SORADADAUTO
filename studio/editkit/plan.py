@@ -579,10 +579,11 @@ def plan_song(out, so, ec, last, total, key, want=None, log=print, story="", aft
 
 
 def plan_song_bed(bc, song, hit):
-    """The look's audio.song.bed ({from, fade_in, pause_lu, under_lu, carve_db, speech_below}): the episode's song (the
-    ending's) played thin from the clip's start into the cliffhanger hit, where the music's automation stops it, in
-    place of the piano; or None without a bed, a song or a cliffhanger. Its words come up where nobody speaks and sit
-    far under the lines (render.song_bed_track): the owner's choice for the Korean look, 9 Dec 2026."""
+    """The look's audio.song.bed ({from, fade_in, pause_lu, under_lu, carve_db, speech_below, hold, dip}): the
+    episode's song (the ending's) played from the clip's start into the cliffhanger hit, where the music's automation
+    stops it, in place of the piano; or None without a bed, a song or a cliffhanger. Its words come up where nobody
+    speaks and sit under the lines (render.song_bed_track): the owner's choice for the Korean look, 9 Dec 2026, made
+    louder the same morning when they could not hear it in the story at all (21.5 LU under the lines was too far)."""
     if not (bc and song and hit):
         return None
     start = max(0.0, float(bc.get("from", 0.0)))
@@ -596,8 +597,9 @@ def plan_song_bed(bc, song, hit):
     bed = {"id": song["id"], "start": round(start, 3), "at": 0.0, "dur": round(dur, 3),
            "fade_in": float(bc.get("fade_in", 2.0)), "pause_lu": float(bc.get("pause_lu", -10.0)),
            "under_lu": float(bc.get("under_lu", -20.0)), "carve_db": float(bc.get("carve_db", -6.0))}
-    if bc.get("speech_below") is not None:
-        bed["speech_below"] = float(bc["speech_below"])
+    for k in ("speech_below", "hold", "dip"):
+        if bc.get(k) is not None:
+            bed[k] = float(bc[k])
     return bed
 
 
