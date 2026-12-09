@@ -109,13 +109,21 @@ def romanize(name):
     return name
 
 
+def prompt_name(c):
+    """What a shot prompt calls a character: its name as written, or the series' stand-in for it (`prompt_name` on
+    the cast entry). meta.ai refused 7 of 8 tries at shots of ร่มคันเดียวของประธาน's ซอเยจิน (9 Dec 2026), whose name
+    is close to real actresses' (meta.ai will not make videos of real people), while every other character's shots
+    went through. The stand-in only changes the prompt, not the name cards or the story."""
+    return (c.get("prompt_name") or "").strip() or romanize(c.get("name", c["code"]))
+
+
 def shot_prompt(sh, cast, style, locs=None, loc_photo=False, voice_for=None, era="", safe=False, limit=LIMIT,
                 plate=None):
     """sh: a SHOTS2 shot; cast: [{code, name, look, look_short, voice, gender, role}]; style: {short, long} (English);
     locs: {L1: {name, desc}}; loc_photo: a photo of the place is attached after the faces, plate: which one
     (wide / a / b, or None for an older still).
     -> {text, len, bytes, photos: [codes in photo order], levels}."""
-    by = {c["code"]: dict(c, name_en=romanize(c.get("name", c["code"]))) for c in cast}
+    by = {c["code"]: dict(c, name_en=prompt_name(c)) for c in cast}
     who = sh["who"]
     inframe = [who] + [x for x in (sh.get("in") or []) if x != who and x in by]
     loc = (locs or {}).get(sh.get("loc") or "")

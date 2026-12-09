@@ -202,6 +202,23 @@ class Prompts(unittest.TestCase):
             self._check(pr, dict(sh, cam=cam))
             self.assertIn(f"Photo {n} = {words}", pr["text"])
 
+    def test_a_character_can_go_by_a_stand_in_in_the_prompt(self):
+        # meta.ai kept refusing ร่มคันเดียวของประธาน's ซอเยจิน, whose name is close to real actresses' (9 Dec 2026)
+        names = {c["code"]: c["name"] for c in self.sr["cast"]}
+        sh = next(x for x in self.shots if x.get("line") and names[x["who"]] not in x["line"])
+        real = names[sh["who"]]
+        cast = [dict(c, prompt_name="the fiancée") if c["code"] == sh["who"] else c for c in self.sr["cast"]]
+        for safe in (False, True):
+            pr = prompting.shot_prompt(sh, cast, GN["style"], self.sr["locs"], safe=safe)
+            self._check(pr, sh)
+            self.assertNotIn(real, pr["text"])
+            self.assertIn("photo 1 = the fiancée", pr["text"])
+            self.assertRegex(pr["text"], r"the fiancée(?: \([^)]*\))? speaks Thai only")
+        plain = prompting.shot_prompt(sh, self.sr["cast"], GN["style"], self.sr["locs"])
+        self.assertIn(f"photo 1 = {real}", plain["text"])  # without a stand-in, the name as written
+        blank = [dict(c, prompt_name="  ") for c in self.sr["cast"]]
+        self.assertEqual(prompting.shot_prompt(sh, blank, GN["style"], self.sr["locs"])["text"], plain["text"])
+
     def test_the_place_clip_keeps_people_out(self):
         loc = {"desc": "open courtyard in front of the ancestral hall, stone steps, incense burner, crowd standing in "
                        "rows for judgment, morning light"}
